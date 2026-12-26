@@ -1,0 +1,64 @@
+package com.prade.prismbrowser.data
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.webkit.WebView
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Captures and caches lightweight JPEG thumbnails for visited pages so Recently Opened,
+ * Bookmarks, and Open Tabs display real visual page previews.
+ */
+class ThumbnailStore(context: Context) {
+
+    private val dir = File(context.cacheDir, "page_thumbnails").apply {
+        if (!exists()) mkdirs()
+    }
+
+    suspend fun captureAndSave(webView: WebView, url: String): String? {
+        if (!url.startsWith("http")) return null
+        val width = webView.width
+        val height = webView.height
+        if (width <= 0 || height <= 0) return null
+
+        val targetW = 360
+        val targetH = ((targetW.toFloat() / width) * height).toInt().coerceIn(180, 260)
+
+        val bitmap = runCatching {
+            Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565).also { bmp ->
+                val canvas = Canvas(bmp)
+                val scale = targetW.toFloat() / width.toFloat()
+                canvas.scale(scale, scale)
+                webView.draw(canvas)
+            }
+        }.getOrNull() ?: return null
+
+        val file = File(dir, "${hashUrl(url)}.jpg")
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                FileOutputStream(file).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 74, out)
+                }
+                bitmap.recycle()
+                file.absolutePath
+            }.getOrElse {
+                bitmap.recycle()
+                null
+            }
+        }
+    }
+
+    fun clearAll() {
+        dir.listFiles()?.forEach { it.delete() }
+    }
+
+    private fun hashUrl(url: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(url.toByteArray())
+        return digest.take(12).joinToString("") { "%02x".format(it) }
+    }
+}

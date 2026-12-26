@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Translucent outer prism -->
+    <path
+        android:pathData="M54,24 L82,74 L26,74 Z"
+        android:strokeAlpha="0.85"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.5">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="82"
+                android:endY="74"
+                android:startX="54"
+                android:startY="24"
+                android:type="linear">
+                <item android:color="#AA7DD3FC" android:offset="0.0" />
+                <item android:color="#8838BDF8" android:offset="0.5" />
+                <item android:color="#99C084FC" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Inner glass facet -->
+    <path
+        android:fillAlpha="0.45"
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,24 L54,74 L26,74 Z" />
+    <!-- Spectral refraction bar -->
+    <path
+        android:fillAlpha="0.9"
+        android:fillColor="#FF38BDF8"
+        android:pathData="M48,54 L68,54 L62,62 L44,62 Z" />
+</vector>

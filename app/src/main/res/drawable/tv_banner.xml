@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <!-- Deep obsidian gradient backdrop -->
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="320"
+                android:endY="180"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#FF090F24" android:offset="0.0" />
+                <item android:color="#FF11264D" android:offset="0.55" />
+                <item android:color="#FF19244A" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Ambient glow orbs -->
+    <path
+        android:fillAlpha="0.28"
+        android:fillColor="#FF38BDF8"
+        android:pathData="M270,35m-65,0a65,65 0,1 1,130 0a65,65 0,1 1,-130 0" />
+    <path
+        android:fillAlpha="0.22"
+        android:fillColor="#FFA855F7"
+        android:pathData="M65,150m-60,0a60,60 0,1 1,120 0a60,60 0,1 1,-120 0" />
+    <!-- Glass card -->
+    <path
+        android:fillAlpha="0.14"
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M40,42 L280,42 Q296,42 296,58 L296,122 Q296,138 280,138 L40,138 Q24,138 24,122 L24,58 Q24,42 40,42 Z"
+        android:strokeAlpha="0.35"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.5" />
+    <!-- Prism emblem -->
+    <path
+        android:fillAlpha="0.85"
+        android:fillColor="#FF38BDF8"
+        android:pathData="M82,58 L112,114 L52,114 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2" />
+    <path
+        android:fillAlpha="0.45"
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M82,58 L82,114 L52,114 Z" />
+    <!-- Stylized geometric wordmark bars -->
+    <path
+        android:fillAlpha="0.92"
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M132,74 L256,74 Q260,74 260,78 L260,82 Q260,86 256,86 L132,86 Q128,86 128,82 L128,78 Q128,74 132,74 Z" />
+    <path
+        android:fillAlpha="0.55"
+        android:fillColor="#FF7DD3FC"
+        android:pathData="M132,96 L216,96 Q220,96 220,100 L220,102 Q220,106 216,106 L132,106 Q128,106 128,102 L128,100 Q128,96 132,96 Z" />
+</vector>
