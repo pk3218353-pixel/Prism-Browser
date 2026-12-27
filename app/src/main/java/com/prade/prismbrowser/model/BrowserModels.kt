@@ -41,6 +41,15 @@ enum class TrackRole(val label: String) {
     MANIFEST("Adaptive Manifest"),
 }
 
+data class MediaVariant(
+    val id: String,
+    val label: String,
+    val url: String,
+    val bandwidthBps: Long = 0L,
+    val estimatedSizeBytes: Long? = null,
+    val codecHint: String = "",
+)
+
 data class DetectedMedia(
     val id: String = UUID.randomUUID().toString(),
     val dedupKey: String,
@@ -54,9 +63,11 @@ data class DetectedMedia(
     val source: String = "network",
     val title: String = "",
     val quality: String = "",
+    val durationSec: Int = 0,
     val trackRole: TrackRole = TrackRole.MUXED,
     val isChunkedRange: Boolean = false,
     val pageUrl: String = "",
+    val variants: List<MediaVariant> = emptyList(),
     val foundAt: Long = System.currentTimeMillis(),
 )
 
@@ -67,6 +78,8 @@ data class ExtractedFormatOption(
     val extension: String,
     val isAudioOnly: Boolean,
     val fileSizeBytes: Long? = null,
+    val isApproximateSize: Boolean = false,
+    val detail: String = "",
     val directUrl: String? = null,
 )
 

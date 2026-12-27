@@ -81,6 +81,7 @@ import com.prade.prismbrowser.model.DetectedMedia
 import com.prade.prismbrowser.model.DohProvider
 import com.prade.prismbrowser.model.GlassIntensity
 import com.prade.prismbrowser.model.MediaKind
+import com.prade.prismbrowser.model.MediaVariant
 import com.prade.prismbrowser.model.TabWorkspace
 import com.prade.prismbrowser.model.ThemeMode
 import com.prade.prismbrowser.model.TrackRole
@@ -401,29 +402,63 @@ private fun MediaSnifferContent(
                                 Text(
                                     text = listOfNotNull(
                                         extracted.uploader.takeIf { it.isNotBlank() },
-                                        extracted.durationSec.takeIf { it > 0 }?.let { "${it}s" },
+                                        extracted.durationSec.takeIf { it > 0 }?.let { formatDuration(it) },
                                     ).joinToString(" • "),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.textSecondary,
                                 )
                             }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "Select Version (${extracted.options.size})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textSecondary,
+                                )
                                 extracted.options.forEach { opt ->
-                                    val sizeLabel = MediaSniffer.formatBytes(opt.fileSizeBytes)
-                                    val text = if (sizeLabel.isNotBlank()) {
-                                        "${opt.label} • $sizeLabel"
-                                    } else {
-                                        opt.label
-                                    }
-                                    GlassPillBadge(
-                                        text = text,
-                                        icon = if (opt.isAudioOnly) Icons.Rounded.Audiotrack else Icons.Rounded.Download,
-                                        tint = if (opt.isAudioOnly) colors.accentSecondary else colors.shieldGreen,
-                                        onClick = { viewModel.downloadExtractedOption(opt) },
+                                    val sizeLabel = MediaSniffer.formatExpectedSize(
+                                        bytes = opt.fileSizeBytes,
+                                        approximate = opt.isApproximateSize,
                                     )
+                                    val rowTint = if (opt.isAudioOnly) colors.accentSecondary else colors.shieldGreen
+                                    GlassSurface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        accentTint = rowTint,
+                                        onClick = { viewModel.downloadExtractedOption(opt) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (opt.isAudioOnly) Icons.Rounded.Audiotrack else Icons.Rounded.Download,
+                                                contentDescription = null,
+                                                tint = rowTint,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = opt.label,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = colors.textPrimary,
+                                                )
+                                                Text(
+                                                    text = opt.detail.ifBlank { opt.extension.uppercase() },
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = colors.textSecondary,
+                                                )
+                                            }
+                                            GlassPillBadge(
+                                                text = sizeLabel.ifBlank { "Est. Auto" },
+                                                tint = if (sizeLabel.isNotBlank()) rowTint else colors.textSecondary,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -532,6 +567,7 @@ private fun MediaSnifferContent(
                         isDownloading = media.id in state.downloadingMediaIds,
                         progress = state.downloadingMediaProgress[media.id],
                         onDownload = { viewModel.downloadSniffedMedia(media) },
+                        onDownloadVariant = { variant -> viewModel.downloadHlsVariant(media, variant) },
                         onSaveAs = { viewModel.requestSaveAsSniffedMedia(media) },
                         onCopy = { viewModel.copyToClipboard("stream URL", media.downloadUrl) },
                     )
@@ -542,6 +578,17 @@ private fun MediaSnifferContent(
     }
 }
 
+private fun formatDuration(totalSec: Int): String {
+    val h = totalSec / 3600
+    val m = (totalSec % 3600) / 60
+    val s = totalSec % 60
+    return if (h > 0) {
+        "%d:%02d:%02d".format(h, m, s)
+    } else {
+        "%d:%02d".format(m, s)
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SniffedMediaCard(
@@ -549,11 +596,13 @@ private fun SniffedMediaCard(
     isDownloading: Boolean,
     progress: Float?,
     onDownload: () -> Unit,
+    onDownloadVariant: (MediaVariant) -> Unit,
     onSaveAs: () -> Unit,
     onCopy: () -> Unit,
 ) {
     val colors = LocalPrismColors.current
-    val sizeText = MediaSniffer.formatBytes(media.sizeBytes)
+    val isEstimatedHls = media.kind == MediaKind.HLS && media.variants.isNotEmpty()
+    val sizeText = MediaSniffer.formatExpectedSize(media.sizeBytes, approximate = isEstimatedHls)
     val kindColor = when (media.kind) {
         MediaKind.VIDEO -> colors.accent
         MediaKind.AUDIO -> colors.accentSecondary
@@ -613,6 +662,9 @@ private fun SniffedMediaCard(
                 if (sizeText.isNotBlank()) {
                     GlassPillBadge(text = sizeText, tint = colors.accentSecondary)
                 }
+                if (media.durationSec > 0) {
+                    GlassPillBadge(text = formatDuration(media.durationSec), tint = colors.textSecondary)
+                }
                 GlassPillBadge(text = media.source.uppercase(), tint = colors.textSecondary)
             }
 
@@ -625,6 +677,70 @@ private fun SniffedMediaCard(
                 )
             }
 
+            if (media.variants.isNotEmpty() && !isDownloading) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Versions (${media.variants.size})",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textSecondary,
+                    )
+                    media.variants.forEach { variant ->
+                        val vSize = MediaSniffer.formatExpectedSize(
+                            variant.estimatedSizeBytes,
+                            approximate = true,
+                        )
+                        val bwLabel = if (variant.bandwidthBps > 0L) {
+                            "${(variant.bandwidthBps / 1000L)} kbps"
+                        } else {
+                            ""
+                        }
+                        val metaText = listOfNotNull(
+                            vSize.takeIf { it.isNotBlank() },
+                            bwLabel.takeIf { it.isNotBlank() },
+                        ).joinToString(" • ")
+                        GlassSurface(
+                            shape = RoundedCornerShape(12.dp),
+                            accentTint = colors.shieldGreen,
+                            onClick = { onDownloadVariant(variant) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = null,
+                                        tint = colors.shieldGreen,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = variant.label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.textPrimary,
+                                    )
+                                }
+                                if (metaText.isNotBlank()) {
+                                    GlassPillBadge(
+                                        text = metaText,
+                                        tint = colors.accentSecondary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -634,8 +750,13 @@ private fun SniffedMediaCard(
                         val pctText = progress?.let { "${(it * 100).toInt()}%" } ?: "Downloading…"
                         GlassPillBadge(text = pctText, tint = colors.shieldGreen)
                     } else {
+                        val dlLabel = when {
+                            media.kind == MediaKind.HLS && media.variants.isNotEmpty() -> "Save Best (${media.variants.first().label})"
+                            media.kind == MediaKind.HLS -> "Save HLS (.ts)"
+                            else -> "Save to Downloads${if (sizeText.isNotBlank()) " ($sizeText)" else ""}"
+                        }
                         GlassPillBadge(
-                            text = if (media.kind == MediaKind.HLS) "Save HLS (.ts)" else "Save to Downloads",
+                            text = dlLabel,
                             icon = Icons.Rounded.Download,
                             tint = colors.shieldGreen,
                             onClick = onDownload,

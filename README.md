@@ -62,7 +62,7 @@ prism-browser/
 │   ├── webview/                   # PrismWebViewManager (custom WebViewClient, interception, Print-to-PDF)
 │   ├── viewmodel/                 # BrowserViewModel & BrowserEvent state orchestration
 │   └── ui/                        # Aurora theme, glass components, Home, Stage, Overlays
-├── app/src/test/                  # Unit tests (10 suites, 29 tests)
+├── app/src/test/                  # Unit tests (10 suites, 31 tests)
 ├── gradle/libs.versions.toml      # Centralized dependency versions
 └── server/setup-wireguard.sh      # One-shot WireGuard exit-server setup script for Debian/Ubuntu
 ```
@@ -94,7 +94,7 @@ prism-browser/
 # Point JAVA_HOME to Android Studio's JBR if java is not in PATH
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 
-# Run all unit tests (10 suites, 29 tests)
+# Run all unit tests (10 suites, 31 tests)
 .\gradlew.bat testDebugUnitTest
 
 # Build debug APK (mobile + Android TV universal APK)

@@ -52,4 +52,47 @@ class MediaSnifferTest {
         assertEquals("128k AAC", media?.quality)
         assertEquals(TrackRole.AUDIO, media?.trackRole)
     }
+
+    @Test
+    fun `when hls master playlist has multiple variants then extracts sorted resolutions and expected sizes`() {
+        val master = """
+            #EXTM3U
+            #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360
+            360p/index.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080,FRAME-RATE=60
+            1080p/index.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720
+            720p/index.m3u8
+        """.trimIndent()
+
+        val variants = MediaSniffer.parseHlsMasterVariants(
+            playlistText = master,
+            baseUrl = "https://cdn.example.com/videos/master.m3u8",
+            durationSec = 100,
+        )
+
+        assertEquals(3, variants.size)
+        assertEquals("1080p60", variants[0].label)
+        assertEquals("https://cdn.example.com/videos/1080p/index.m3u8", variants[0].url)
+        assertEquals(50_000_000L, variants[0].estimatedSizeBytes)
+        assertEquals("720p", variants[1].label)
+        assertEquals(25_000_000L, variants[1].estimatedSizeBytes)
+        assertEquals("360p", variants[2].label)
+    }
+
+    @Test
+    fun `when hls media playlist has extinf tags then computes total duration`() {
+        val mediaPlaylist = """
+            #EXTM3U
+            #EXTINF:4.000,
+            seg0.ts
+            #EXTINF:6.500,
+            seg1.ts
+            #EXT-X-ENDLIST
+        """.trimIndent()
+
+        assertEquals(11, MediaSniffer.computeHlsPlaylistDurationSec(mediaPlaylist))
+        assertEquals("~1.0 MB", MediaSniffer.formatExpectedSize(1024L * 1024L, approximate = true))
+        assertEquals("1.0 MB", MediaSniffer.formatExpectedSize(1024L * 1024L, approximate = false))
+    }
 }

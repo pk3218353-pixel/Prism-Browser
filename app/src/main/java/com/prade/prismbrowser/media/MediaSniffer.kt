@@ -2,10 +2,13 @@ package com.prade.prismbrowser.media
 
 import com.prade.prismbrowser.model.DetectedMedia
 import com.prade.prismbrowser.model.MediaKind
+import com.prade.prismbrowser.model.MediaVariant
 import com.prade.prismbrowser.model.TrackRole
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Native Kotlin port of the video-sniffer-extension detection & deduplication engine.
@@ -186,6 +189,8 @@ object MediaSniffer {
         source: String = "network",
         pageUrl: String = "",
         title: String = "",
+        durationSec: Int = 0,
+        qualityHint: String = "",
     ): DetectedMedia? {
         if (!rawUrl.startsWith("http://", true) && !rawUrl.startsWith("https://", true)) {
             return null
@@ -202,6 +207,8 @@ object MediaSniffer {
         val fullSize = analyzed.clen ?: contentLengthBytes?.takeIf { it > 0 }
         val effectiveMime = contentType.ifEmpty { analyzed.mimeHint }
         val audioUrlHint = isLikelyAudioOnlyUrl(rawUrl)
+        val resolvedQuality = analyzed.quality.ifBlank { qualityHint }
+        val safeDuration = durationSec.coerceAtLeast(0)
 
         if (ext == "m3u8") {
             return DetectedMedia(
@@ -215,7 +222,8 @@ object MediaSniffer {
                 contentType = effectiveMime,
                 source = source,
                 title = title,
-                quality = analyzed.quality,
+                quality = resolvedQuality,
+                durationSec = safeDuration,
                 trackRole = TrackRole.MANIFEST,
                 isChunkedRange = analyzed.isChunkedRange,
                 pageUrl = pageUrl,
@@ -234,7 +242,8 @@ object MediaSniffer {
                 contentType = effectiveMime,
                 source = source,
                 title = title,
-                quality = analyzed.quality,
+                quality = resolvedQuality,
+                durationSec = safeDuration,
                 trackRole = TrackRole.MANIFEST,
                 isChunkedRange = analyzed.isChunkedRange,
                 pageUrl = pageUrl,
@@ -256,6 +265,8 @@ object MediaSniffer {
                 }
                 val trackRole = if (resolvedKind == MediaKind.AUDIO) {
                     TrackRole.AUDIO
+                } else if (resolvedKind == MediaKind.HLS || resolvedKind == MediaKind.DASH) {
+                    TrackRole.MANIFEST
                 } else {
                     analyzed.trackRoleHint ?: TrackRole.MUXED
                 }
@@ -278,7 +289,8 @@ object MediaSniffer {
                     contentType = effectiveMime,
                     source = source,
                     title = title,
-                    quality = analyzed.quality,
+                    quality = resolvedQuality,
+                    durationSec = safeDuration,
                     trackRole = trackRole,
                     isChunkedRange = analyzed.isChunkedRange,
                     pageUrl = pageUrl,
@@ -300,7 +312,8 @@ object MediaSniffer {
                 contentType = effectiveMime,
                 source = source,
                 title = title,
-                quality = analyzed.quality,
+                quality = resolvedQuality,
+                durationSec = safeDuration,
                 trackRole = analyzed.trackRoleHint ?: TrackRole.MUXED,
                 isChunkedRange = analyzed.isChunkedRange,
                 pageUrl = pageUrl,
@@ -321,7 +334,8 @@ object MediaSniffer {
                 contentType = effectiveMime,
                 source = source,
                 title = title,
-                quality = analyzed.quality,
+                quality = resolvedQuality,
+                durationSec = safeDuration,
                 trackRole = TrackRole.AUDIO,
                 isChunkedRange = analyzed.isChunkedRange,
                 pageUrl = pageUrl,
@@ -344,7 +358,8 @@ object MediaSniffer {
                     contentType = effectiveMime,
                     source = source,
                     title = title,
-                    quality = analyzed.quality,
+                    quality = resolvedQuality,
+                    durationSec = safeDuration,
                     trackRole = analyzed.trackRoleHint ?: TrackRole.MUXED,
                     isChunkedRange = analyzed.isChunkedRange,
                     pageUrl = pageUrl,
@@ -362,7 +377,8 @@ object MediaSniffer {
                     contentType = effectiveMime,
                     source = source,
                     title = title,
-                    quality = analyzed.quality,
+                    quality = resolvedQuality,
+                    durationSec = safeDuration,
                     trackRole = TrackRole.AUDIO,
                     isChunkedRange = analyzed.isChunkedRange,
                     pageUrl = pageUrl,
@@ -426,11 +442,81 @@ object MediaSniffer {
         val mb = kb * 1024.0
         val gb = mb * 1024.0
         return when {
-            bytes >= gb -> String.format("%.2f GB", bytes / gb)
-            bytes >= mb -> String.format("%.1f MB", bytes / mb)
-            bytes >= kb -> String.format("%.0f KB", bytes / kb)
+            bytes >= gb -> String.format(Locale.US, "%.2f GB", bytes / gb)
+            bytes >= mb -> String.format(Locale.US, "%.1f MB", bytes / mb)
+            bytes >= kb -> String.format(Locale.US, "%.0f KB", bytes / kb)
             else -> "$bytes B"
         }
+    }
+
+    fun formatExpectedSize(bytes: Long?, approximate: Boolean = false): String {
+        val base = formatBytes(bytes)
+        if (base.isEmpty()) return ""
+        return if (approximate) "~$base" else base
+    }
+
+    fun computeHlsPlaylistDurationSec(playlistText: String): Int {
+        var total = 0.0
+        val regex = Regex("#EXTINF:(\\d+(?:\\.\\d+)?)")
+        for (match in regex.findAll(playlistText)) {
+            total += match.groupValues[1].toDoubleOrNull() ?: 0.0
+        }
+        return total.roundToInt().coerceAtLeast(0)
+    }
+
+    fun parseHlsMasterVariants(
+        playlistText: String,
+        baseUrl: String,
+        durationSec: Int = 0,
+    ): List<MediaVariant> {
+        if (!playlistText.contains("#EXT-X-STREAM-INF", ignoreCase = true)) {
+            return emptyList()
+        }
+        val lines = playlistText.lines().map { it.trim() }
+        val bwRegex = Regex("(?:AVERAGE-)?BANDWIDTH=(\\d+)", RegexOption.IGNORE_CASE)
+        val resRegex = Regex("RESOLUTION=(\\d+)x(\\d+)", RegexOption.IGNORE_CASE)
+        val fpsRegex = Regex("FRAME-RATE=([\\d.]+)", RegexOption.IGNORE_CASE)
+        val codecsRegex = Regex("CODECS=\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+
+        val collected = mutableListOf<Triple<Int, Long, MediaVariant>>()
+        for (i in lines.indices) {
+            val line = lines[i]
+            if (!line.startsWith("#EXT-X-STREAM-INF", ignoreCase = true)) continue
+            val nextUrlLine = lines.drop(i + 1).firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
+                ?: continue
+            val resolvedUrl = runCatching { URI(baseUrl).resolve(nextUrlLine).toString() }.getOrDefault(nextUrlLine)
+            val bw = bwRegex.find(line)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+            val resMatch = resRegex.find(line)
+            val height = resMatch?.groupValues?.get(2)?.toIntOrNull() ?: 0
+            val fps = fpsRegex.find(line)?.groupValues?.get(1)?.toDoubleOrNull()?.roundToInt() ?: 0
+            val codecs = codecsRegex.find(line)?.groupValues?.get(1).orEmpty()
+
+            val label = when {
+                height > 0 && fps >= 50 -> "${height}p${fps}"
+                height > 0 -> "${height}p"
+                bw > 0 -> "${(bw / 1000L)} kbps"
+                else -> "Stream"
+            }
+            val estBytes = if (durationSec > 0 && bw > 0L) (bw * durationSec) / 8L else null
+            collected += Triple(
+                height,
+                bw,
+                MediaVariant(
+                    id = "${label}_${bw}",
+                    label = label,
+                    url = resolvedUrl,
+                    bandwidthBps = bw,
+                    estimatedSizeBytes = estBytes,
+                    codecHint = codecs,
+                ),
+            )
+        }
+
+        // Deduplicate by resolution label keeping highest bandwidth variant, sorted highest quality first
+        return collected
+            .sortedWith(compareByDescending<Triple<Int, Long, MediaVariant>> { it.first }.thenByDescending { it.second })
+            .distinctBy { it.third.label }
+            .map { it.third }
     }
 
     fun isProbeCandidate(url: String): Boolean {
@@ -459,7 +545,7 @@ object MediaSniffer {
         (function() {
           if (typeof PrismMediaBridge === 'undefined') return;
 
-          function report(url, mime, size, source) {
+          function report(url, mime, size, source, durationSec, qualityHint) {
             if (!url || typeof url !== 'string') return;
             if (!url.startsWith('http://') && !url.startsWith('https://')) return;
             try {
@@ -468,7 +554,9 @@ object MediaSniffer {
                 mime || '',
                 Number.isFinite(size) ? size : -1,
                 source || 'dom',
-                document.title || ''
+                document.title || '',
+                Number.isFinite(durationSec) && durationSec > 0 ? Math.round(durationSec) : 0,
+                qualityHint || ''
               );
             } catch (e) {}
           }
@@ -478,6 +566,8 @@ object MediaSniffer {
             var els = doc.querySelectorAll('video, audio');
             for (var i = 0; i < els.length; i++) {
               var el = els[i];
+              var dur = (typeof el.duration === 'number' && isFinite(el.duration) && el.duration > 0) ? el.duration : 0;
+              var qHint = (el.videoHeight && el.videoHeight > 0) ? (el.videoHeight + 'p') : '';
               var candidates = [el.currentSrc, el.src];
               var sources = el.querySelectorAll('source');
               for (var j = 0; j < sources.length; j++) {
@@ -487,7 +577,7 @@ object MediaSniffer {
                 if (candidates[k]) {
                   try {
                     var abs = new URL(candidates[k], doc.location ? doc.location.href : location.href).href;
-                    report(abs, '', -1, 'dom');
+                    report(abs, '', -1, 'dom', dur, qHint);
                   } catch (e) {}
                 }
               }

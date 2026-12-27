@@ -21,7 +21,12 @@ class ThumbnailStore(context: Context) {
     }
 
     suspend fun captureAndSave(webView: WebView, url: String): String? {
-        if (!url.startsWith("http")) return null
+        if (!url.startsWith("http") || !webView.isAttachedToWindow) return null
+        val file = File(dir, "${hashUrl(url)}.jpg")
+        // Skip redundant software draw + JPEG encode if we have a recent preview (< 15 min)
+        if (file.exists() && System.currentTimeMillis() - file.lastModified() < 15 * 60_000L) {
+            return file.absolutePath
+        }
         val width = webView.width
         val height = webView.height
         if (width <= 0 || height <= 0) return null
@@ -38,13 +43,13 @@ class ThumbnailStore(context: Context) {
             }
         }.getOrNull() ?: return null
 
-        val file = File(dir, "${hashUrl(url)}.jpg")
         return withContext(Dispatchers.IO) {
             runCatching {
                 FileOutputStream(file).use { out ->
                     bitmap.compress(Bitmap.CompressFormat.JPEG, 74, out)
                 }
                 bitmap.recycle()
+                pruneOldThumbnailsIfNeeded()
                 file.absolutePath
             }.getOrElse {
                 bitmap.recycle()
@@ -53,8 +58,20 @@ class ThumbnailStore(context: Context) {
         }
     }
 
+    private fun pruneOldThumbnailsIfNeeded() {
+        val files = dir.listFiles() ?: return
+        if (files.size <= MAX_CACHED_THUMBNAILS) return
+        files.sortedBy { it.lastModified() }
+            .take(files.size - MAX_CACHED_THUMBNAILS)
+            .forEach { it.delete() }
+    }
+
     fun clearAll() {
         dir.listFiles()?.forEach { it.delete() }
+    }
+
+    companion object {
+        private const val MAX_CACHED_THUMBNAILS = 120
     }
 
     private fun hashUrl(url: String): String {

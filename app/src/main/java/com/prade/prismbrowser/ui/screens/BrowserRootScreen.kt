@@ -7,9 +7,16 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -30,6 +38,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Home
@@ -38,6 +47,7 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -61,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -107,7 +118,10 @@ fun BrowserRootScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        AuroraBackdrop(isIncognito = activeTab.isIncognito)
+        AuroraBackdrop(
+            isIncognito = activeTab.isIncognito,
+            animate = activeTab.isHome || state.activeSheet != ActiveSheet.NONE,
+        )
 
         if (state.isTvMode) {
             TvBrowserShell(state = state, viewModel = viewModel)
@@ -165,300 +179,487 @@ private fun MobileBrowserShell(
     val colors = LocalPrismColors.current
     val activeTab = state.activeTab
     val activity = LocalContext.current as? Activity
+    var topBarVisible by remember(activeTab.id) { mutableStateOf(true) }
+    var isEditingAddress by remember(activeTab.id) { mutableStateOf(false) }
+
+    // Reveal top capsule when loading/returning Home or editing URL; auto-hide on downward scroll
+    LaunchedEffect(activeTab.isHome, activeTab.url) {
+        topBarVisible = true
+    }
+
+    LaunchedEffect(activeTab.id) {
+        viewModel.webViewManager.scrollEvents.collect { evt ->
+            if (evt.tabId != activeTab.id || isEditingAddress) return@collect
+            if (evt.scrollY <= 48 || evt.deltaY < -16) {
+                topBarVisible = true
+            } else if (evt.deltaY > 18 && evt.scrollY > 120) {
+                topBarVisible = false
+            }
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding(),
-        ) {
-            // Top Floating Translucent Omnibox + Live Suggestions Dropdown
-            MobileTopOmnibox(
-                state = state,
-                viewModel = viewModel,
-                activity = activity,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        if (activeTab.isHome) {
+            // Home uses a single clean Search Hero inside BrowserHomeScreen + bottom dock
+            BrowserHomeScreen(
+                isTvMode = false,
+                isIncognito = activeTab.isIncognito,
+                settings = state.settings,
+                speedDials = state.speedDials,
+                bookmarks = state.bookmarks,
+                history = state.history,
+                weather = state.weather,
+                isWeatherLoading = state.isWeatherLoading,
+                vpnStatus = state.vpnStatus,
+                selectedNewsCategory = state.selectedNewsCategory,
+                newsArticles = state.newsArticles,
+                isNewsLoading = state.isNewsLoading,
+                suggestions = state.omniboxSuggestions,
+                onQueryChange = viewModel::updateOmniboxQuery,
+                onSelectSuggestion = viewModel::openSuggestion,
+                onSelectSearchEngine = viewModel::setSearchEngine,
+                onNavigate = viewModel::navigateFromOmnibox,
+                onRefreshWeather = viewModel::refreshWeather,
+                onSelectNewsCategory = viewModel::refreshNews,
+                onOpenPrivacyDashboard = { viewModel.openSheet(ActiveSheet.PRIVACY_DASHBOARD) },
+                onOpenVpn = { viewModel.openSheet(ActiveSheet.VPN) },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding(),
             )
 
+            // Bottom Floating Frosted Glass Dock shown on Home only
+            GlassSurface(
+                elevated = true,
+                shape = RoundedCornerShape(26.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                    .fillMaxWidth()
+                    .height(58.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp),
+                ) {
+                    GlassIconButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        enabled = false,
+                        size = 31.dp,
+                        onClick = { viewModel.goBack() },
+                    )
+                    GlassIconButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = "Forward",
+                        enabled = activeTab.canGoForward,
+                        size = 31.dp,
+                        onClick = viewModel::goForward,
+                    )
+                    GlassIconButton(
+                        icon = Icons.Rounded.Home,
+                        contentDescription = "Home",
+                        active = true,
+                        size = 31.dp,
+                        onClick = viewModel::goHome,
+                    )
+                    GlassIconButton(
+                        icon = Icons.Rounded.Movie,
+                        contentDescription = "Media Extractor & Sniffer",
+                        tint = if (activeTab.mediaCount > 0) colors.shieldGreen else colors.textPrimary,
+                        active = activeTab.mediaCount > 0,
+                        size = 31.dp,
+                        onClick = { viewModel.openSheet(ActiveSheet.MEDIA_SNIFFER) },
+                    )
+                    val vpnConnected = state.vpnStatus.connectionState == VpnConnectionState.CONNECTED
+                    GlassIconButton(
+                        icon = if (vpnConnected) Icons.Rounded.VpnLock else Icons.Rounded.VpnKey,
+                        contentDescription = "Embedded VPN",
+                        tint = if (vpnConnected) colors.shieldGreen else colors.textPrimary,
+                        active = vpnConnected,
+                        size = 31.dp,
+                        onClick = { viewModel.openSheet(ActiveSheet.VPN) },
+                    )
+                    GlassIconButton(
+                        icon = Icons.Rounded.LocalFireDepartment,
+                        contentDescription = "Burn session data",
+                        tint = colors.fireCoral,
+                        size = 31.dp,
+                        onClick = viewModel::fireWipeAllData,
+                    )
+                    GlassPillBadge(
+                        text = "${state.tabs.size}",
+                        icon = Icons.Rounded.Layers,
+                        tint = colors.accent,
+                        onClick = { viewModel.openSheet(ActiveSheet.TABS) },
+                    )
+                    GlassIconButton(
+                        icon = Icons.Rounded.Bookmark,
+                        contentDescription = "Bookmarks & History",
+                        size = 31.dp,
+                        onClick = { viewModel.openSheet(ActiveSheet.BOOKMARKS_HISTORY) },
+                    )
+                    GlassIconButton(
+                        icon = Icons.Rounded.Settings,
+                        contentDescription = "Settings",
+                        size = 31.dp,
+                        onClick = { viewModel.openSheet(ActiveSheet.SETTINGS) },
+                    )
+                }
+            }
+        } else {
+            // Edge-to-edge full-screen WebView with zero bottom bar or top solid band
+            WebViewStage(
+                tabId = activeTab.id,
+                isDesktopMode = activeTab.isDesktopMode,
+                isIncognito = activeTab.isIncognito,
+                isTvMode = false,
+                tvCursorEnabled = false,
+                webViewManager = viewModel.webViewManager,
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            // Hairline loading progress beam
             if (activeTab.isLoading) {
                 LinearProgressIndicator(
                     progress = { (activeTab.progress / 100f).coerceIn(0.05f, 1f) },
                     color = colors.accent,
                     trackColor = Color.Transparent,
                     modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
                         .fillMaxWidth()
                         .height(2.5.dp),
                 )
             }
 
-            Box(modifier = Modifier.weight(1f)) {
-                if (activeTab.isHome) {
-                    BrowserHomeScreen(
-                        isTvMode = false,
-                        isIncognito = activeTab.isIncognito,
-                        settings = state.settings,
-                        speedDials = state.speedDials,
-                        bookmarks = state.bookmarks,
-                        history = state.history,
-                        weather = state.weather,
-                        isWeatherLoading = state.isWeatherLoading,
-                        vpnStatus = state.vpnStatus,
-                        selectedNewsCategory = state.selectedNewsCategory,
-                        newsArticles = state.newsArticles,
-                        isNewsLoading = state.isNewsLoading,
-                        suggestions = state.omniboxSuggestions,
-                        onQueryChange = viewModel::updateOmniboxQuery,
-                        onSelectSuggestion = viewModel::openSuggestion,
-                        onSelectSearchEngine = viewModel::setSearchEngine,
-                        onNavigate = viewModel::navigateFromOmnibox,
-                        onRefreshWeather = viewModel::refreshWeather,
-                        onSelectNewsCategory = viewModel::refreshNews,
-                        onOpenPrivacyDashboard = { viewModel.openSheet(ActiveSheet.PRIVACY_DASHBOARD) },
-                        onOpenVpn = { viewModel.openSheet(ActiveSheet.VPN) },
+            // Floating compact glass address bar + suggestions (auto-hides while scrolling down)
+            AnimatedVisibility(
+                visible = topBarVisible,
+                enter = slideInVertically { -it } + fadeIn(),
+                exit = slideOutVertically { -it } + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    MobileTopOmnibox(
+                        state = state,
+                        viewModel = viewModel,
+                        activity = activity,
+                        onEditingChanged = { isEditingAddress = it },
                     )
-                } else {
-                    WebViewStage(
-                        tabId = activeTab.id,
-                        isDesktopMode = activeTab.isDesktopMode,
-                        isIncognito = activeTab.isIncognito,
-                        isTvMode = false,
-                        tvCursorEnabled = false,
-                        webViewManager = viewModel.webViewManager,
-                        modifier = Modifier.padding(bottom = 76.dp),
-                    )
-                }
-
-                // Floating Suggestions above webpage when editing top omnibox
-                if (!activeTab.isHome && state.omniboxSuggestions.isNotEmpty()) {
-                    OmniboxSuggestionsDropdown(
-                        suggestions = state.omniboxSuggestions,
-                        onSelect = viewModel::openSuggestion,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    )
+                    if (state.omniboxSuggestions.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OmniboxSuggestionsDropdown(
+                            suggestions = state.omniboxSuggestions,
+                            onSelect = viewModel::openSuggestion,
+                        )
+                    }
                 }
             }
-        }
 
-        // Bottom Floating Frosted Glass Dock
-        GlassSurface(
-            elevated = true,
-            shape = RoundedCornerShape(26.dp),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 10.dp)
-                .fillMaxWidth()
-                .height(58.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 10.dp),
-            ) {
-                GlassIconButton(
-                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    enabled = !activeTab.isHome,
-                    size = 31.dp,
-                    onClick = { viewModel.goBack() },
-                )
-                GlassIconButton(
-                    icon = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = "Forward",
-                    enabled = activeTab.canGoForward,
-                    size = 31.dp,
-                    onClick = viewModel::goForward,
-                )
-                GlassIconButton(
-                    icon = Icons.Rounded.Home,
-                    contentDescription = "Home",
-                    active = activeTab.isHome,
-                    size = 31.dp,
-                    onClick = viewModel::goHome,
-                )
-                GlassIconButton(
-                    icon = Icons.Rounded.Movie,
-                    contentDescription = "Media Extractor & Sniffer",
-                    tint = if (activeTab.mediaCount > 0) colors.shieldGreen else colors.textPrimary,
-                    active = activeTab.mediaCount > 0,
-                    size = 31.dp,
-                    onClick = { viewModel.openSheet(ActiveSheet.MEDIA_SNIFFER) },
-                )
-                val vpnConnected = state.vpnStatus.connectionState == VpnConnectionState.CONNECTED
-                GlassIconButton(
-                    icon = if (vpnConnected) Icons.Rounded.VpnLock else Icons.Rounded.VpnKey,
-                    contentDescription = "Embedded VPN",
-                    tint = if (vpnConnected) colors.shieldGreen else colors.textPrimary,
-                    active = vpnConnected,
-                    size = 31.dp,
-                    onClick = { viewModel.openSheet(ActiveSheet.VPN) },
-                )
-                GlassIconButton(
-                    icon = Icons.Rounded.LocalFireDepartment,
-                    contentDescription = "Burn session data",
-                    tint = colors.fireCoral,
-                    size = 31.dp,
-                    onClick = viewModel::fireWipeAllData,
-                )
-                GlassPillBadge(
-                    text = "${state.tabs.size}",
-                    icon = Icons.Rounded.Layers,
-                    tint = colors.accent,
-                    onClick = { viewModel.openSheet(ActiveSheet.TABS) },
-                )
-                GlassIconButton(
-                    icon = Icons.Rounded.Bookmark,
-                    contentDescription = "Bookmarks & History",
-                    size = 31.dp,
-                    onClick = { viewModel.openSheet(ActiveSheet.BOOKMARKS_HISTORY) },
-                )
-                GlassIconButton(
-                    icon = Icons.Rounded.Settings,
-                    contentDescription = "Settings",
-                    size = 31.dp,
-                    onClick = { viewModel.openSheet(ActiveSheet.SETTINGS) },
-                )
+            // Subtle tap-to-reveal handle at top-center when bar auto-hides in fullscreen reading
+            if (!topBarVisible) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 6.dp)
+                        .clip(CircleShape)
+                        .background(colors.glassElevatedFill.copy(alpha = 0.55f))
+                        .clickable { topBarVisible = true }
+                        .padding(horizontal = 18.dp, vertical = 3.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(34.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent.copy(alpha = 0.75f)),
+                    )
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MobileTopOmnibox(
     state: BrowserUiState,
     viewModel: BrowserViewModel,
     activity: Activity?,
+    onEditingChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalPrismColors.current
     val activeTab = state.activeTab
     var isEditing by remember { mutableStateOf(false) }
+    var showQuickActions by remember { mutableStateOf(false) }
     var textValue by remember(activeTab.id, activeTab.url) {
         mutableStateOf(activeTab.url)
     }
 
-    GlassSurface(
-        elevated = true,
-        shape = RoundedCornerShape(999.dp),
-        accentTint = if (activeTab.isIncognito) colors.incognitoTint else null,
-        modifier = modifier
-            .fillMaxWidth()
-            .height(50.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+    Column(modifier = modifier.fillMaxWidth()) {
+        val rimBrush = Brush.linearGradient(
+            listOf(
+                if (isEditing) colors.accent else colors.glassBorderStart.copy(alpha = 0.55f),
+                if (isEditing) colors.accentSecondary else colors.accent.copy(alpha = 0.35f),
+            ),
+        )
+        GlassSurface(
+            elevated = true,
+            shape = RoundedCornerShape(999.dp),
+            accentTint = if (activeTab.isIncognito) colors.incognitoTint else colors.accent,
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 8.dp),
+                .fillMaxWidth()
+                .height(42.dp)
+                .border(1.1.dp, rimBrush, RoundedCornerShape(999.dp)),
         ) {
-            // Privacy Shield Button
-            GlassIconButton(
-                icon = if (activeTab.isHome || activeTab.isHttps) Icons.Rounded.Shield else Icons.Rounded.LockOpen,
-                contentDescription = "Privacy Shield",
-                tint = when {
-                    state.isCurrentHostAllowlisted -> colors.fireCoral
-                    activeTab.totalBlockedCount > 0 -> colors.shieldGreen
-                    activeTab.isHttps -> colors.shieldGreen
-                    activeTab.isHome -> colors.accent
-                    else -> colors.fireCoral
-                },
-                size = 34.dp,
-                onClick = { viewModel.openSheet(ActiveSheet.PRIVACY_DASHBOARD) },
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp),
+            ) {
+                // Privacy Shield Button
+                GlassIconButton(
+                    icon = if (activeTab.isHttps) Icons.Rounded.Shield else Icons.Rounded.LockOpen,
+                    contentDescription = "Privacy Shield",
+                    tint = when {
+                        state.isCurrentHostAllowlisted -> colors.fireCoral
+                        activeTab.totalBlockedCount > 0 -> colors.shieldGreen
+                        activeTab.isHttps -> colors.shieldGreen
+                        else -> colors.fireCoral
+                    },
+                    size = 30.dp,
+                    onClick = { viewModel.openSheet(ActiveSheet.PRIVACY_DASHBOARD) },
+                )
 
-            Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
-            Box(modifier = Modifier.weight(1f)) {
-                val displayText = if (isEditing) {
-                    textValue
-                } else {
-                    UrlResolver.extractHost(activeTab.url) ?: activeTab.url
-                }
-                if (displayText.isEmpty() && !isEditing) {
-                    Text(
-                        text = "Search or type URL…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                Box(modifier = Modifier.weight(1f)) {
+                    val displayText = if (isEditing) {
+                        textValue
+                    } else {
+                        UrlResolver.extractHost(activeTab.url)?.removePrefix("www.") ?: activeTab.url
+                    }
+                    if (displayText.isEmpty() && !isEditing) {
+                        Text(
+                            text = "Search or type URL…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = if (isEditing) textValue else displayText,
+                        onValueChange = {
+                            textValue = it
+                            viewModel.updateOmniboxQuery(it)
+                        },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = colors.textPrimary,
+                            fontWeight = if (isEditing) FontWeight.Normal else FontWeight.Medium,
+                        ),
+                        cursorBrush = SolidColor(colors.accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(
+                            onGo = {
+                                if (textValue.isNotBlank()) {
+                                    viewModel.navigateFromOmnibox(textValue)
+                                    isEditing = false
+                                    onEditingChanged(false)
+                                }
+                            },
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { focus ->
+                                isEditing = focus.isFocused
+                                onEditingChanged(focus.isFocused)
+                                if (focus.isFocused) {
+                                    textValue = activeTab.url
+                                    viewModel.updateOmniboxQuery(textValue)
+                                } else {
+                                    viewModel.clearOmniboxSuggestions()
+                                }
+                            },
                     )
                 }
-                BasicTextField(
-                    value = if (isEditing) textValue else displayText,
-                    onValueChange = {
-                        textValue = it
-                        viewModel.updateOmniboxQuery(it)
-                    },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = colors.textPrimary,
-                        fontWeight = if (isEditing) FontWeight.Normal else FontWeight.Medium,
-                    ),
-                    cursorBrush = SolidColor(colors.accent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(
-                        onGo = {
-                            if (textValue.isNotBlank()) {
-                                viewModel.navigateFromOmnibox(textValue)
-                                isEditing = false
-                            }
-                        },
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onFocusChanged { focus ->
-                            isEditing = focus.isFocused
-                            if (focus.isFocused) {
-                                textValue = activeTab.url
-                                viewModel.updateOmniboxQuery(textValue)
-                            } else {
-                                viewModel.clearOmniboxSuggestions()
-                            }
-                        },
-                )
-            }
 
-            if (!activeTab.isHome) {
-                if (activeTab.mediaCount > 0) {
+                if (isEditing && textValue.isNotEmpty()) {
+                    GlassIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Clear address",
+                        size = 28.dp,
+                        onClick = {
+                            textValue = ""
+                            viewModel.updateOmniboxQuery("")
+                        },
+                    )
+                    Spacer(modifier = Modifier.width(2.dp))
+                } else {
+                    if (activeTab.mediaCount > 0) {
+                        GlassPillBadge(
+                            text = "${activeTab.mediaCount}",
+                            icon = Icons.Rounded.Movie,
+                            tint = colors.shieldGreen,
+                            onClick = { viewModel.openSheet(ActiveSheet.MEDIA_SNIFFER) },
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                    }
                     GlassPillBadge(
-                        text = "${activeTab.mediaCount}",
+                        text = "${state.tabs.size}",
+                        icon = Icons.Rounded.Layers,
+                        tint = colors.accent,
+                        onClick = { viewModel.openSheet(ActiveSheet.TABS) },
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    GlassIconButton(
+                        icon = Icons.Rounded.MoreVert,
+                        contentDescription = "Browser & page menu",
+                        active = showQuickActions,
+                        size = 30.dp,
+                        onClick = { showQuickActions = !showQuickActions },
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = showQuickActions) {
+            val vpnConnected = state.vpnStatus.connectionState == VpnConnectionState.CONNECTED
+            GlassSurface(
+                elevated = true,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(10.dp),
+                ) {
+                    GlassPillBadge(
+                        text = "Back",
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        tint = colors.textPrimary,
+                        onClick = {
+                            viewModel.goBack()
+                            showQuickActions = false
+                        },
+                    )
+                    if (activeTab.canGoForward) {
+                        GlassPillBadge(
+                            text = "Forward",
+                            icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                            tint = colors.textPrimary,
+                            onClick = {
+                                viewModel.goForward()
+                                showQuickActions = false
+                            },
+                        )
+                    }
+                    GlassPillBadge(
+                        text = "Home",
+                        icon = Icons.Rounded.Home,
+                        tint = colors.accent,
+                        onClick = {
+                            viewModel.goHome()
+                            showQuickActions = false
+                        },
+                    )
+                    GlassPillBadge(
+                        text = if (activeTab.isLoading) "Stop" else "Reload",
+                        icon = if (activeTab.isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
+                        tint = colors.accent,
+                        onClick = {
+                            viewModel.reloadOrStop()
+                            showQuickActions = false
+                        },
+                    )
+                    GlassPillBadge(
+                        text = "Media",
                         icon = Icons.Rounded.Movie,
                         tint = colors.shieldGreen,
-                        onClick = { viewModel.openSheet(ActiveSheet.MEDIA_SNIFFER) },
+                        onClick = {
+                            viewModel.openSheet(ActiveSheet.MEDIA_SNIFFER)
+                            showQuickActions = false
+                        },
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    GlassPillBadge(
+                        text = if (vpnConnected) "VPN On" else "VPN",
+                        icon = if (vpnConnected) Icons.Rounded.VpnLock else Icons.Rounded.VpnKey,
+                        tint = if (vpnConnected) colors.shieldGreen else colors.textSecondary,
+                        onClick = {
+                            viewModel.openSheet(ActiveSheet.VPN)
+                            showQuickActions = false
+                        },
+                    )
+                    GlassPillBadge(
+                        text = if (state.isCurrentPageBookmarked) "Bookmarked" else "Bookmark",
+                        icon = if (state.isCurrentPageBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        tint = if (state.isCurrentPageBookmarked) colors.accentSecondary else colors.accent,
+                        onClick = {
+                            viewModel.toggleCurrentBookmark()
+                            showQuickActions = false
+                        },
+                    )
+                    GlassPillBadge(
+                        text = if (activeTab.isDesktopMode) "Mobile" else "Desktop",
+                        icon = if (activeTab.isDesktopMode) Icons.Rounded.Smartphone else Icons.Rounded.DesktopWindows,
+                        tint = if (activeTab.isDesktopMode) colors.accent else colors.textSecondary,
+                        onClick = {
+                            viewModel.toggleDesktopMode()
+                            showQuickActions = false
+                        },
+                    )
+                    GlassPillBadge(
+                        text = "Print PDF",
+                        icon = Icons.Rounded.PictureAsPdf,
+                        tint = colors.accentSecondary,
+                        onClick = {
+                            viewModel.printCurrentPageToPdf(activity)
+                            showQuickActions = false
+                        },
+                    )
+                    GlassPillBadge(
+                        text = "Library",
+                        icon = Icons.Rounded.Bookmark,
+                        tint = colors.textPrimary,
+                        onClick = {
+                            viewModel.openSheet(ActiveSheet.BOOKMARKS_HISTORY)
+                            showQuickActions = false
+                        },
+                    )
+                    GlassPillBadge(
+                        text = "Fire Wipe",
+                        icon = Icons.Rounded.LocalFireDepartment,
+                        tint = colors.fireCoral,
+                        onClick = {
+                            viewModel.fireWipeAllData()
+                            showQuickActions = false
+                        },
+                    )
+                    GlassPillBadge(
+                        text = "Settings",
+                        icon = Icons.Rounded.Settings,
+                        tint = colors.textSecondary,
+                        onClick = {
+                            viewModel.openSheet(ActiveSheet.SETTINGS)
+                            showQuickActions = false
+                        },
+                    )
                 }
-                GlassIconButton(
-                    icon = Icons.Rounded.PictureAsPdf,
-                    contentDescription = "Print to PDF",
-                    size = 32.dp,
-                    onClick = { viewModel.printCurrentPageToPdf(activity) },
-                )
-                Spacer(modifier = Modifier.width(3.dp))
-                GlassIconButton(
-                    icon = if (state.isCurrentPageBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                    contentDescription = "Bookmark page",
-                    tint = if (state.isCurrentPageBookmarked) colors.accentSecondary else colors.textPrimary,
-                    size = 32.dp,
-                    onClick = viewModel::toggleCurrentBookmark,
-                )
-                Spacer(modifier = Modifier.width(3.dp))
-                GlassIconButton(
-                    icon = if (activeTab.isDesktopMode) Icons.Rounded.DesktopWindows else Icons.Rounded.Smartphone,
-                    contentDescription = "Toggle Desktop mode",
-                    active = activeTab.isDesktopMode,
-                    size = 32.dp,
-                    onClick = viewModel::toggleDesktopMode,
-                )
-                Spacer(modifier = Modifier.width(3.dp))
-                GlassIconButton(
-                    icon = if (activeTab.isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
-                    contentDescription = if (activeTab.isLoading) "Stop" else "Reload",
-                    size = 32.dp,
-                    onClick = viewModel::reloadOrStop,
-                )
             }
         }
     }

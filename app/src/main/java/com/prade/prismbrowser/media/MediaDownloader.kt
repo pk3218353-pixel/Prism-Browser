@@ -22,14 +22,19 @@ import kotlinx.coroutines.withContext
  */
 object MediaDownloader {
 
-    fun buildSafeFileName(item: DetectedMedia, fallbackExt: String = item.extension): String {
+    fun buildSafeFileName(
+        item: DetectedMedia,
+        fallbackExt: String = item.extension,
+        variantLabel: String = "",
+    ): String {
         val rawTitle = item.title
             .ifBlank { "prism_media_${System.currentTimeMillis()}" }
             .replace(Regex("[\\\\/:*?\"<>|]"), "_")
             .trim()
             .take(48)
         val ext = fallbackExt.ifBlank { "mp4" }.lowercase()
-        val qualitySuffix = if (item.quality.isNotBlank()) "_${item.quality.replace(" ", "_")}" else ""
+        val rawQuality = variantLabel.ifBlank { item.quality }
+        val qualitySuffix = if (rawQuality.isNotBlank()) "_${rawQuality.replace(" ", "_")}" else ""
         return "${rawTitle}${qualitySuffix}.$ext"
     }
 
@@ -123,21 +128,39 @@ object MediaDownloader {
         }
     }
 
+    suspend fun fetchPlaylistText(
+        url: String,
+        referer: String,
+        userAgent: String,
+        socksProxyPort: Int? = null,
+    ): String? = withContext(Dispatchers.IO) {
+        runCatching { fetchText(url, referer, userAgent, socksProxyPort) }.getOrNull()
+    }
+
     suspend fun downloadHlsStream(
         context: Context,
         item: DetectedMedia,
         userAgent: String,
         socksProxyPort: Int? = null,
         customTreeUri: Uri? = null,
+        overridePlaylistUrl: String? = null,
+        variantLabel: String = "",
         onProgress: (Float) -> Unit = {},
     ): Result<DownloadItem> = withContext(Dispatchers.IO) {
         runCatching {
-            val playlistText = fetchText(item.downloadUrl, item.pageUrl, userAgent, socksProxyPort)
-            val mediaPlaylistUrl = resolveHighestVariantPlaylist(playlistText, item.downloadUrl)
-            val mediaText = if (mediaPlaylistUrl == item.downloadUrl) {
-                playlistText
+            val mediaPlaylistUrl: String
+            val mediaText: String
+            if (!overridePlaylistUrl.isNullOrBlank()) {
+                mediaPlaylistUrl = overridePlaylistUrl
+                mediaText = fetchText(mediaPlaylistUrl, item.pageUrl, userAgent, socksProxyPort)
             } else {
-                fetchText(mediaPlaylistUrl, item.pageUrl, userAgent, socksProxyPort)
+                val playlistText = fetchText(item.downloadUrl, item.pageUrl, userAgent, socksProxyPort)
+                mediaPlaylistUrl = resolveHighestVariantPlaylist(playlistText, item.downloadUrl)
+                mediaText = if (mediaPlaylistUrl == item.downloadUrl) {
+                    playlistText
+                } else {
+                    fetchText(mediaPlaylistUrl, item.pageUrl, userAgent, socksProxyPort)
+                }
             }
 
             if (mediaText.contains("#EXT-X-KEY", ignoreCase = true) &&
@@ -151,7 +174,7 @@ object MediaDownloader {
                 error("No downloadable segments found in HLS playlist.")
             }
 
-            val fileName = buildSafeFileName(item, fallbackExt = "ts")
+            val fileName = buildSafeFileName(item, fallbackExt = "ts", variantLabel = variantLabel)
             val tmpFile = File(context.cacheDir, "hls_${System.currentTimeMillis()}.ts")
             try {
                 FileOutputStream(tmpFile).use { out ->

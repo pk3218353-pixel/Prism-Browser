@@ -1,6 +1,8 @@
 package com.prade.prismbrowser.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,9 +28,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.NorthEast
-import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
@@ -101,6 +104,7 @@ fun BrowserHomeScreen(
 ) {
     val colors = LocalPrismColors.current
     var query by remember { mutableStateOf("") }
+    var showEnginePicker by remember { mutableStateOf(false) }
     val searchEngine = SearchEngine.fromId(settings.searchEngineId)
     val columns = if (isTvMode) 4 else 2
 
@@ -109,20 +113,32 @@ fun BrowserHomeScreen(
         contentPadding = PaddingValues(
             start = if (isTvMode) 40.dp else 16.dp,
             end = if (isTvMode) 40.dp else 16.dp,
-            top = if (isTvMode) 16.dp else 12.dp,
+            top = if (isTvMode) 18.dp else 20.dp,
             bottom = if (isTvMode) 36.dp else 110.dp,
         ),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = modifier.fillMaxSize(),
     ) {
-        // Brand + Search Capsule + Live Suggestions + Quick Search Engines
+        // Decluttered Brand + Gradient Search Hero
         item(span = { GridItemSpan(columns) }) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = if (isTvMode) 6.dp else 10.dp),
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                (if (isIncognito) colors.incognitoTint else colors.accent)
+                                    .copy(alpha = if (colors.isDark) 0.14f else 0.12f),
+                                colors.accentSecondary
+                                    .copy(alpha = if (colors.isDark) 0.10f else 0.08f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    )
+                    .padding(horizontal = 14.dp, vertical = if (isTvMode) 16.dp else 18.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -131,8 +147,8 @@ fun BrowserHomeScreen(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(42.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .background(
                                 Brush.linearGradient(
                                     listOf(
@@ -146,25 +162,14 @@ fun BrowserHomeScreen(
                             imageVector = if (isIncognito) Icons.Rounded.VisibilityOff else Icons.Rounded.Shield,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
-                    Column {
-                        Text(
-                            text = if (isIncognito) "Prism Private" else "Prism Browser",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = colors.textPrimary,
-                        )
-                        Text(
-                            text = if (isIncognito) {
-                                "Ephemeral session • No history saved"
-                            } else {
-                                "Glass UI • Media Sniffer • Mobile & TV"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.textSecondary,
-                        )
-                    }
+                    Text(
+                        text = if (isIncognito) "Prism Private" else "Prism Browser",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = colors.textPrimary,
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -175,21 +180,31 @@ fun BrowserHomeScreen(
                     accentTint = if (isIncognito) colors.incognitoTint else colors.accent,
                     modifier = Modifier
                         .fillMaxWidth(if (isTvMode) 0.74f else 1f)
-                        .height(54.dp),
+                        .height(54.dp)
+                        .border(
+                            width = 1.25.dp,
+                            brush = Brush.linearGradient(
+                                listOf(
+                                    (if (isIncognito) colors.incognitoTint else colors.accent).copy(alpha = 0.65f),
+                                    colors.accentSecondary.copy(alpha = 0.50f),
+                                ),
+                            ),
+                            shape = RoundedCornerShape(999.dp),
+                        ),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 16.dp),
+                            .padding(start = 16.dp, end = 8.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = "Search",
                             tint = colors.accent,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(20.dp),
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
                         Box(modifier = Modifier.weight(1f)) {
                             if (query.isEmpty()) {
                                 Text(
@@ -223,15 +238,23 @@ fun BrowserHomeScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
+                        if (query.isNotEmpty()) {
+                            GlassIconButton(
+                                icon = Icons.Rounded.Close,
+                                contentDescription = "Clear search",
+                                size = 30.dp,
+                                onClick = {
+                                    query = ""
+                                    onQueryChange("")
+                                },
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                        }
                         GlassPillBadge(
                             text = searchEngine.displayName,
-                            onClick = {
-                                if (query.isNotBlank()) {
-                                    onNavigate(query)
-                                    query = ""
-                                }
-                            },
+                            icon = Icons.Rounded.KeyboardArrowDown,
+                            tint = colors.accentSecondary,
+                            onClick = { showEnginePicker = !showEnginePicker },
                         )
                     }
                 }
@@ -248,47 +271,46 @@ fun BrowserHomeScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Quick Search Engine Switcher Row
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(if (isTvMode) 0.85f else 1f),
-                ) {
-                    items(SearchEngine.entries, key = { it.id }) { engine ->
-                        val active = engine.id == searchEngine.id
-                        GlassPillBadge(
-                            text = engine.displayName,
-                            tint = if (active) colors.accent else colors.textSecondary,
-                            onClick = { onSelectSearchEngine(engine) },
-                        )
+                // Expandable search engine selector keeps the hero clean unless changing engine
+                AnimatedVisibility(visible = showEnginePicker) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth(if (isTvMode) 0.74f else 1f)
+                            .padding(top = 10.dp),
+                    ) {
+                        items(SearchEngine.entries, key = { it.id }) { engine ->
+                            val active = engine.id == searchEngine.id
+                            GlassPillBadge(
+                                text = engine.displayName,
+                                tint = if (active) colors.accent else colors.textSecondary,
+                                onClick = {
+                                    onSelectSearchEngine(engine)
+                                    showEnginePicker = false
+                                },
+                            )
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Live Privacy & VPN Pills
+                // Minimal Privacy & VPN strip
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val vpnConnected = vpnStatus.connectionState == VpnConnectionState.CONNECTED
                     GlassPillBadge(
-                        text = if (vpnConnected) "VPN: ${vpnStatus.mode.label}" else "VPN: Off",
+                        text = if (vpnConnected) vpnStatus.mode.label else "VPN Off",
                         icon = if (vpnConnected) Icons.Rounded.VpnLock else Icons.Rounded.VpnKey,
-                        tint = if (vpnConnected) colors.shieldGreen else colors.accentSecondary,
+                        tint = if (vpnConnected) colors.shieldGreen else colors.textSecondary,
                         onClick = onOpenVpn,
                     )
                     GlassPillBadge(
-                        text = "${settings.totalLifetimeTrackersBlocked} Blocked",
+                        text = "${settings.totalLifetimeTrackersBlocked} Trackers Blocked",
                         icon = Icons.Rounded.Shield,
                         tint = colors.shieldGreen,
-                        onClick = onOpenPrivacyDashboard,
-                    )
-                    GlassPillBadge(
-                        text = "${settings.totalLifetimeHttpsUpgrades} HTTPS",
-                        icon = Icons.Rounded.PrivacyTip,
-                        tint = colors.accent,
                         onClick = onOpenPrivacyDashboard,
                     )
                 }
@@ -439,9 +461,14 @@ private fun WeatherGlassCard(
     onOpenForecast: () -> Unit,
 ) {
     val colors = LocalPrismColors.current
+    val cond = weather?.condition?.lowercase().orEmpty()
+    val warmSky = cond.contains("sun") || cond.contains("clear")
+    val gradientStart = if (warmSky) Color(0xFFF59E0B) else Color(0xFF38BDF8)
+    val gradientEnd = if (warmSky) Color(0xFF38BDF8) else Color(0xFF818CF8)
+
     GlassSurface(
         shape = RoundedCornerShape(22.dp),
-        accentTint = Color(0xFF38BDF8),
+        accentTint = gradientStart,
         onClick = onOpenForecast,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -449,6 +476,14 @@ private fun WeatherGlassCard(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            gradientStart.copy(alpha = if (colors.isDark) 0.16f else 0.14f),
+                            gradientEnd.copy(alpha = if (colors.isDark) 0.08f else 0.07f),
+                        ),
+                    ),
+                )
                 .padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
             Box(

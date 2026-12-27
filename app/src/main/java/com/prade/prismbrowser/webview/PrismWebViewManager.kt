@@ -38,6 +38,9 @@ import com.prade.prismbrowser.privacy.TrackingParameterCleaner
 import com.prade.prismbrowser.privacy.UrlResolver
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 
 class PrismWebViewManager(
     private val context: Context,
@@ -67,6 +70,7 @@ class PrismWebViewManager(
         fun getPrivacyConfig(): PrivacyFlags
         fun getSiteRule(host: String?): SiteRule?
         fun getMatchingUserscripts(url: String): List<UserscriptItem>
+        fun getTorSocksPort(): Int? = null
     }
 
     data class PrivacyFlags(
@@ -79,9 +83,19 @@ class PrismWebViewManager(
         val antiFingerprintEnabled: Boolean,
     )
 
+    data class WebScrollEvent(
+        val tabId: String,
+        val scrollY: Int,
+        val deltaY: Int,
+    )
+
+    private val _scrollEvents = MutableSharedFlow<WebScrollEvent>(extraBufferCapacity = 32)
+    val scrollEvents: SharedFlow<WebScrollEvent> = _scrollEvents.asSharedFlow()
+
     private val webViews = ConcurrentHashMap<String, WebView>()
     private val currentPageUrlByTab = ConcurrentHashMap<String, String>()
     private val currentTitleByTab = ConcurrentHashMap<String, String>()
+    private val tabIncognitoByTab = ConcurrentHashMap<String, Boolean>()
     private val upgradedHttpsUrlsByTab = ConcurrentHashMap<String, String>()
     private val failedHttpsHosts = ConcurrentHashMap.newKeySet<String>()
     private val probedUrls = ConcurrentHashMap.newKeySet<String>()
@@ -92,6 +106,7 @@ class PrismWebViewManager(
         isDesktopMode: Boolean,
         isIncognito: Boolean,
     ): WebView {
+        tabIncognitoByTab[tabId] = isIncognito
         val existing = webViews[tabId]
         if (existing != null) {
             applyDynamicSettings(existing, isDesktopMode, isIncognito)
@@ -177,6 +192,7 @@ class PrismWebViewManager(
     fun destroyWebView(tabId: String) {
         currentPageUrlByTab.remove(tabId)
         currentTitleByTab.remove(tabId)
+        tabIncognitoByTab.remove(tabId)
         upgradedHttpsUrlsByTab.remove(tabId)
         webViews.remove(tabId)?.let { webView ->
             (webView.parent as? ViewGroup)?.removeView(webView)
@@ -186,6 +202,8 @@ class PrismWebViewManager(
     }
 
     fun destroyAll() {
+        probedUrls.clear()
+        failedHttpsHosts.clear()
         webViews.keys.toList().forEach { destroyWebView(it) }
     }
 
@@ -241,6 +259,13 @@ class PrismWebViewManager(
             addJavascriptInterface(MediaBridge(tabId), "PrismMediaBridge")
             applyDynamicSettings(this, isDesktopMode, isIncognito)
 
+            setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                val dy = scrollY - oldScrollY
+                if (dy != 0) {
+                    _scrollEvents.tryEmit(WebScrollEvent(tabId = tabId, scrollY = scrollY, deltaY = dy))
+                }
+            }
+
             setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
                 enqueueDownload(url, userAgent, contentDisposition, mimeType)
             }
@@ -258,6 +283,8 @@ class PrismWebViewManager(
             size: Long,
             source: String?,
             title: String?,
+            durationSec: Int,
+            qualityHint: String?,
         ) {
             if (url.isNullOrBlank()) return
             if (!callbacks.getPrivacyConfig().videoSnifferEnabled) return
@@ -270,6 +297,8 @@ class PrismWebViewManager(
                 source = source ?: "dom",
                 pageUrl = pageUrl,
                 title = resolvedTitle,
+                durationSec = durationSec,
+                qualityHint = qualityHint.orEmpty(),
             ) ?: return
             callbacks.onMediaDetected(tabId, classified)
         }
@@ -387,10 +416,32 @@ class PrismWebViewManager(
                     )
                     if (media != null) {
                         callbacks.onMediaDetected(tabId, media)
-                    } else if (MediaSniffer.isProbeCandidate(reqUrl) && probedUrls.add(reqUrl)) {
+                        if (media.sizeBytes == null &&
+                            (media.kind == com.prade.prismbrowser.model.MediaKind.VIDEO ||
+                                media.kind == com.prade.prismbrowser.model.MediaKind.AUDIO) &&
+                            markProbed(reqUrl)
+                        ) {
+                            val ua = request.requestHeaders["User-Agent"] ?: MOBILE_USER_AGENT
+                            val socksPort = callbacks.getTorSocksPort()
+                            probeExecutor.execute {
+                                val probed = VideoExtractorEngine.probeUrlHeaders(reqUrl, pageUrl, ua, socksPort)
+                                val size = probed?.second
+                                if (size != null && size > 0L) {
+                                    callbacks.onMediaDetected(
+                                        tabId,
+                                        media.copy(
+                                            sizeBytes = size,
+                                            contentType = probed.first ?: media.contentType,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    } else if (MediaSniffer.isProbeCandidate(reqUrl) && markProbed(reqUrl)) {
                         val ua = request.requestHeaders["User-Agent"] ?: MOBILE_USER_AGENT
+                        val socksPort = callbacks.getTorSocksPort()
                         probeExecutor.execute {
-                            val probed = VideoExtractorEngine.probeUrlHeaders(reqUrl, pageUrl, ua)
+                            val probed = VideoExtractorEngine.probeUrlHeaders(reqUrl, pageUrl, ua, socksPort)
                             if (probed != null) {
                                 val classified = MediaSniffer.classify(
                                     rawUrl = reqUrl,
@@ -429,8 +480,9 @@ class PrismWebViewManager(
                 val host = UrlResolver.extractHost(safeUrl)
                 val siteRule = callbacks.getSiteRule(host)
                 val flags = callbacks.getPrivacyConfig()
+                val isIncognito = tabIncognitoByTab[tabId] ?: false
                 view?.settings?.javaScriptEnabled = siteRule?.jsEnabled ?: true
-                CookieManager.getInstance().setAcceptCookie(siteRule?.cookiesEnabled ?: true)
+                CookieManager.getInstance().setAcceptCookie(!isIncognito && (siteRule?.cookiesEnabled ?: true))
 
                 if ((siteRule?.antiFingerprint ?: flags.antiFingerprintEnabled)) {
                     view?.evaluateJavascript(AntiFingerprintShield.ANTI_FINGERPRINT_JS, null)
@@ -514,6 +566,13 @@ class PrismWebViewManager(
                 callbacks.onExitFullscreen()
             }
         }
+    }
+
+    private fun markProbed(url: String): Boolean {
+        if (probedUrls.size > 400) {
+            probedUrls.clear()
+        }
+        return probedUrls.add(url)
     }
 
     private fun enqueueDownload(

@@ -1,7 +1,6 @@
 package com.prade.prismbrowser.ui.components
 
 import android.graphics.BitmapFactory
-import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -52,7 +51,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
@@ -85,73 +83,98 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AuroraBackdrop(
     isIncognito: Boolean = false,
+    animate: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalPrismColors.current
-    val infiniteTransition = rememberInfiniteTransition(label = "aurora")
-    val drift by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 14000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "aurora_drift",
-    )
+    val drift = if (animate) {
+        val infiniteTransition = rememberInfiniteTransition(label = "aurora")
+        val animated by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 14000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "aurora_drift",
+        )
+        animated
+    } else {
+        0.35f
+    }
 
     val primaryOrb = if (isIncognito) colors.incognitoTint else colors.orbPrimary
     val secondaryOrb = if (isIncognito) Color(0xFF6366F1) else colors.orbSecondary
-    val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        Modifier.blur(72.dp)
-    } else {
-        Modifier
+    val bgBrush = remember(colors.backgroundTop, colors.backgroundMid, colors.backgroundBottom, isIncognito) {
+        Brush.linearGradient(
+            colors = if (isIncognito) {
+                listOf(
+                    colors.backgroundTop,
+                    Color(0xFF1A1038),
+                    colors.backgroundBottom,
+                )
+            } else {
+                listOf(
+                    colors.backgroundTop,
+                    colors.backgroundMid,
+                    colors.backgroundBottom,
+                )
+            },
+            start = Offset.Zero,
+            end = Offset(1100f, 1900f),
+        )
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        colors.backgroundTop,
-                        colors.backgroundMid,
-                        colors.backgroundBottom,
-                    ),
-                ),
-            ),
+            .background(bgBrush),
     ) {
+        // Multi-layer soft aurora orbs + diagonal prism sheen for translucent glass depth
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(blurModifier)
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            primaryOrb.copy(alpha = if (colors.isDark) 0.14f else 0.16f),
+                            Color.Transparent,
+                            secondaryOrb.copy(alpha = if (colors.isDark) 0.12f else 0.14f),
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(1200f, 1600f),
+                    ),
+                )
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            primaryOrb.copy(alpha = if (colors.isDark) 0.24f else 0.28f),
+                            primaryOrb.copy(alpha = if (colors.isDark) 0.26f else 0.30f),
+                            primaryOrb.copy(alpha = if (colors.isDark) 0.08f else 0.10f),
                             Color.Transparent,
                         ),
                         center = Offset(180f + drift * 220f, 220f + drift * 120f),
-                        radius = 680f,
+                        radius = 780f,
                     ),
                 )
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            secondaryOrb.copy(alpha = if (colors.isDark) 0.20f else 0.22f),
+                            secondaryOrb.copy(alpha = if (colors.isDark) 0.22f else 0.24f),
+                            secondaryOrb.copy(alpha = if (colors.isDark) 0.07f else 0.09f),
                             Color.Transparent,
                         ),
                         center = Offset(860f - drift * 200f, 640f + drift * 180f),
-                        radius = 640f,
+                        radius = 740f,
                     ),
                 )
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            colors.orbTertiary.copy(alpha = if (colors.isDark) 0.14f else 0.18f),
+                            colors.orbTertiary.copy(alpha = if (colors.isDark) 0.16f else 0.20f),
                             Color.Transparent,
                         ),
                         center = Offset(420f + drift * 160f, 1280f - drift * 240f),
-                        radius = 620f,
+                        radius = 720f,
                     ),
                 ),
         )

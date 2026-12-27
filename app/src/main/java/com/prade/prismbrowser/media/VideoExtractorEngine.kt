@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.webkit.CookieManager
 import com.prade.prismbrowser.PrismApplication
 import com.prade.prismbrowser.model.DownloadItem
 import com.prade.prismbrowser.model.ExtractedFormatOption
@@ -14,10 +15,13 @@ import com.prade.prismbrowser.model.ExtractedPageMedia
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import com.yausername.youtubedl_android.mapper.VideoFormat
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -72,8 +76,7 @@ object VideoExtractorEngine {
                 addOption("--no-warnings")
                 addOption("--no-check-certificates")
                 addOption("--cache-dir", cacheDir.absolutePath)
-                addOption("--extractor-args", "youtube:player_client=android,web")
-                if (userAgent.isNotBlank()) {
+                if (userAgent.isNotBlank() && !isYouTubeUrl(pageUrl)) {
                     addOption("--user-agent", userAgent)
                 }
             }
@@ -81,64 +84,138 @@ object VideoExtractorEngine {
             val info = YoutubeDL.getInstance().getInfo(request)
             val title = info.title?.takeIf { it.isNotBlank() } ?: "Extracted Video"
             val uploader = info.uploader.orEmpty()
-            val duration = info.duration
+            val duration = info.duration.coerceAtLeast(0)
+
+            val allFormats = info.formats?.filterNotNull().orEmpty()
+            val bestAudio = allFormats
+                .filter { !it.acodec.isNullOrBlank() && !it.acodec.equals("none", true) && (it.vcodec.isNullOrBlank() || it.vcodec.equals("none", true)) }
+                .maxWithOrNull(
+                    compareBy<VideoFormat> { it.ext.equals("m4a", true) }
+                        .thenBy { it.abr }
+                        .thenBy { it.tbr },
+                )
+            val (bestAudioBytes, bestAudioApprox) = bestAudio?.let {
+                estimateFormatSize(it, duration)
+            } ?: (null to true)
+
+            val videoFormats = allFormats.filter {
+                it.height > 0 && !it.vcodec.isNullOrBlank() && !it.vcodec.equals("none", true)
+            }
+
+            // Pick the best format per (height, highFps) tier so every resolution (2160p..144p) shows once with accurate size
+            val bestByTier = linkedMapOf<Pair<Int, Boolean>, VideoFormat>()
+            videoFormats
+                .sortedWith(
+                    compareByDescending<VideoFormat> { it.height }
+                        .thenByDescending { it.fps > 35 }
+                        .thenByDescending { it.ext.equals("mp4", true) }
+                        .thenByDescending { !it.acodec.isNullOrBlank() && !it.acodec.equals("none", true) }
+                        .thenByDescending { it.fileSize > 0L || it.fileSizeApproximate > 0L }
+                        .thenByDescending { it.tbr },
+                )
+                .forEach { fmt ->
+                    val tierKey = fmt.height to (fmt.fps > 35)
+                    bestByTier.putIfAbsent(tierKey, fmt)
+                }
 
             val options = mutableListOf<ExtractedFormatOption>()
 
-            // Progressive single-file option first for maximum reliability without FFmpeg edge cases
-            options += ExtractedFormatOption(
-                id = "progressive_mp4",
-                formatSelector = "best[ext=mp4]/best",
-                label = "Fast MP4 (Single Stream)",
-                extension = "mp4",
-                isAudioOnly = false,
-            )
-            options += ExtractedFormatOption(
-                id = "best_1080_mp4",
-                formatSelector = "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best",
-                label = "Best HD (Up to 1080p MP4)",
-                extension = "mp4",
-                isAudioOnly = false,
-            )
-            options += ExtractedFormatOption(
-                id = "best_720_mp4",
-                formatSelector = "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best",
-                label = "Balanced (Up to 720p MP4)",
-                extension = "mp4",
-                isAudioOnly = false,
-            )
+            bestByTier.values.forEach { fmt ->
+                val h = fmt.height
+                val highFps = fmt.fps > 35
+                val fpsLabel = if (highFps) "${fmt.fps}fps" else ""
+                val fid = fmt.formatId.orEmpty().ifBlank { "${h}p" }
+                val hasAudio = !fmt.acodec.isNullOrBlank() && !fmt.acodec.equals("none", true)
+                val selector = if (hasAudio) fid else "$fid+bestaudio[ext=m4a]/$fid+bestaudio/best"
+                val (vBytes, vApprox) = estimateFormatSize(fmt, duration)
+                val totalBytes = when {
+                    vBytes != null && hasAudio -> vBytes
+                    vBytes != null && bestAudioBytes != null -> vBytes + bestAudioBytes
+                    vBytes != null -> vBytes
+                    else -> null
+                }
+                val isApprox = vApprox || (!hasAudio && bestAudioApprox)
+                val extLabel = fmt.ext?.uppercase()?.ifBlank { "MP4" } ?: "MP4"
+                val detail = if (hasAudio) "$extLabel • Video + Audio" else "MP4 • Merged (Video+Audio)"
+                options += ExtractedFormatOption(
+                    id = "fmt_${fid}_$h",
+                    formatSelector = selector,
+                    label = "${h}p${if (fpsLabel.isNotEmpty()) " $fpsLabel" else ""}",
+                    extension = "mp4",
+                    isAudioOnly = false,
+                    fileSizeBytes = totalBytes,
+                    isApproximateSize = isApprox,
+                    detail = detail,
+                    directUrl = if (hasAudio) fmt.url else null,
+                )
+            }
+
+            if (options.isEmpty() && !info.url.isNullOrBlank()) {
+                val singleSize = info.fileSize.takeIf { it > 0L }
+                    ?: info.fileSizeApproximate.takeIf { it > 0L }
+                val singleApprox = info.fileSize <= 0L && info.fileSizeApproximate > 0L
+                val hLabel = if (info.height > 0) "${info.height}p" else "Default"
+                val extLabel = info.ext?.uppercase()?.ifBlank { "MP4" } ?: "MP4"
+                options += ExtractedFormatOption(
+                    id = "single_${info.formatId ?: "best"}",
+                    formatSelector = info.formatId?.takeIf { it.isNotBlank() } ?: "best[ext=mp4]/best",
+                    label = hLabel,
+                    extension = info.ext?.takeIf { it.isNotBlank() } ?: "mp4",
+                    isAudioOnly = false,
+                    fileSizeBytes = singleSize,
+                    isApproximateSize = singleApprox,
+                    detail = "$extLabel • Direct Stream",
+                    directUrl = info.url,
+                )
+            }
+
+            // Ensure convenient presets exist with calculated expected sizes if not already listed
+            val best1080 = bestByTier.values.firstOrNull { it.height <= 1080 }
+            if (options.none { it.label.startsWith("1080p") } && best1080 == null && options.isEmpty()) {
+                options += ExtractedFormatOption(
+                    id = "best_1080_mp4",
+                    formatSelector = "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best",
+                    label = "Best HD (<=1080p)",
+                    extension = "mp4",
+                    isAudioOnly = false,
+                    detail = "MP4 • Auto-select",
+                )
+            }
+            val bestProgressive = allFormats
+                .filter { !it.vcodec.isNullOrBlank() && !it.vcodec.equals("none", true) && !it.acodec.isNullOrBlank() && !it.acodec.equals("none", true) }
+                .maxByOrNull { it.height }
+            if (bestProgressive != null) {
+                val (pBytes, pApprox) = estimateFormatSize(bestProgressive, duration)
+                val pLabel = if (bestProgressive.height > 0) "Fast ${bestProgressive.height}p" else "Fast MP4"
+                val fid = bestProgressive.formatId?.takeIf { it.isNotBlank() } ?: "best[ext=mp4]/best"
+                if (options.none { it.formatSelector == fid }) {
+                    options += ExtractedFormatOption(
+                        id = "progressive_mp4",
+                        formatSelector = fid,
+                        label = pLabel,
+                        extension = "mp4",
+                        isAudioOnly = false,
+                        fileSizeBytes = pBytes,
+                        isApproximateSize = pApprox,
+                        detail = "MP4 • Single Stream (No Mux)",
+                        directUrl = bestProgressive.url,
+                    )
+                }
+            }
+
+            // Always include Audio Only (M4A) with expected size when audio stream exists
+            val audioBitrateLabel = bestAudio?.abr?.takeIf { it > 0 }?.let { " • ${it}kbps" }.orEmpty()
             options += ExtractedFormatOption(
                 id = "best_audio_m4a",
-                formatSelector = "bestaudio[ext=m4a]/bestaudio/best",
-                label = "Audio Only (M4A)",
+                formatSelector = bestAudio?.formatId?.takeIf { it.isNotBlank() } ?: "bestaudio[ext=m4a]/bestaudio/best",
+                label = "Audio Only",
                 extension = "m4a",
                 isAudioOnly = true,
+                fileSizeBytes = bestAudioBytes,
+                isApproximateSize = bestAudioApprox,
+                detail = "M4A Audio$audioBitrateLabel",
+                directUrl = bestAudio?.url,
             )
-
-            val seenHeights = mutableSetOf<Int>()
-            info.formats
-                ?.filterNotNull()
-                ?.filter { (it.height ?: 0) > 0 && !it.vcodec.equals("none", true) }
-                ?.sortedByDescending { it.height ?: 0 }
-                ?.forEach { fmt ->
-                    val h = fmt.height ?: return@forEach
-                    if (seenHeights.add(h) && seenHeights.size <= 4) {
-                        val fpsLabel = if ((fmt.fps ?: 0) > 35) "${fmt.fps}fps" else ""
-                        val size = fmt.fileSize.takeIf { it > 0L }
-                        val fid = fmt.formatId.orEmpty()
-                        val hasAudio = !fmt.acodec.isNullOrBlank() && !fmt.acodec.equals("none", true)
-                        val selector = if (hasAudio) fid else "$fid+bestaudio/best"
-                        options += ExtractedFormatOption(
-                            id = "fmt_${fid}_$h",
-                            formatSelector = selector,
-                            label = "${h}p${if (fpsLabel.isNotEmpty()) " $fpsLabel" else ""} (MP4)",
-                            extension = "mp4",
-                            isAudioOnly = false,
-                            fileSizeBytes = size,
-                            directUrl = if (hasAudio) fmt.url else null,
-                        )
-                    }
-                }
 
             ExtractedPageMedia(
                 pageUrl = pageUrl,
@@ -177,6 +254,9 @@ object VideoExtractorEngine {
                     .ifBlank { "prism_video_${System.currentTimeMillis()}" }
                     .take(52)
 
+                val qualityTag = option.label.replace(Regex("[^a-zA-Z0-9]+"), "_").trim('_')
+                val outputBase = if (qualityTag.isNotBlank()) "${safeTitle}_$qualityTag" else safeTitle
+
                 val primaryResult = runCatching {
                     val request = buildDownloadRequest(
                         pageUrl = pageUrl,
@@ -185,7 +265,7 @@ object VideoExtractorEngine {
                         allowMerge = true,
                         userAgent = userAgent,
                         cacheDir = cacheDir,
-                        outputTemplate = "${tmpDir.absolutePath}/$safeTitle.%(ext)s",
+                        outputTemplate = "${tmpDir.absolutePath}/$outputBase.%(ext)s",
                     )
                     YoutubeDL.getInstance().execute(request) { progress, _, _ ->
                         if (progress >= 0f) {
@@ -195,18 +275,22 @@ object VideoExtractorEngine {
                 }
 
                 if (primaryResult.isFailure) {
-                    // Fallback 1: retry progressive single-file stream without FFmpeg post-processing
+                    // Fallback: retry without custom UA / relaxed container before dropping to progressive best
                     val fallbackResult = runCatching {
                         tmpDir.listFiles()?.forEach { it.delete() }
-                        val fallbackSelector = if (option.isAudioOnly) "bestaudio/best" else "best[ext=mp4]/best"
+                        val fallbackSelector = if (option.isAudioOnly) {
+                            "bestaudio/best"
+                        } else {
+                            "${option.formatSelector}/best[ext=mp4]/best"
+                        }
                         val fallbackReq = buildDownloadRequest(
                             pageUrl = pageUrl,
                             formatSelector = fallbackSelector,
-                            isAudioOnly = false,
-                            allowMerge = false,
-                            userAgent = userAgent,
+                            isAudioOnly = option.isAudioOnly,
+                            allowMerge = !option.isAudioOnly,
+                            userAgent = "",
                             cacheDir = cacheDir,
-                            outputTemplate = "${tmpDir.absolutePath}/$safeTitle.%(ext)s",
+                            outputTemplate = "${tmpDir.absolutePath}/$outputBase.%(ext)s",
                         )
                         YoutubeDL.getInstance().execute(fallbackReq) { progress, _, _ ->
                             if (progress >= 0f) {
@@ -253,6 +337,14 @@ object VideoExtractorEngine {
         }
     }
 
+    private fun isYouTubeUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.contains("://youtube.com/") ||
+            lower.contains(".youtube.com/") ||
+            lower.contains("://youtu.be/") ||
+            lower.contains("://music.youtube.com/")
+    }
+
     private fun buildDownloadRequest(
         pageUrl: String,
         formatSelector: String,
@@ -268,7 +360,6 @@ object VideoExtractorEngine {
             addOption("--no-check-certificates")
             addOption("--no-warnings")
             addOption("--cache-dir", cacheDir.absolutePath)
-            addOption("--extractor-args", "youtube:player_client=android,web")
             addOption("-f", formatSelector)
             if (allowMerge) {
                 if (!isAudioOnly) {
@@ -278,7 +369,7 @@ object VideoExtractorEngine {
                     addOption("--audio-format", "m4a")
                 }
             }
-            if (userAgent.isNotBlank()) {
+            if (userAgent.isNotBlank() && !isYouTubeUrl(pageUrl)) {
                 addOption("--user-agent", userAgent)
             }
             addOption("-o", outputTemplate)
@@ -297,30 +388,81 @@ object VideoExtractorEngine {
         }
     }
 
+    private fun estimateFormatSize(fmt: VideoFormat, durationSec: Int): Pair<Long?, Boolean> {
+        if (fmt.fileSize > 0L) return fmt.fileSize to false
+        if (fmt.fileSizeApproximate > 0L) return fmt.fileSizeApproximate to true
+        val kbps = fmt.tbr.takeIf { it > 0 } ?: fmt.abr.takeIf { it > 0 } ?: 0
+        if (kbps > 0 && durationSec > 0) {
+            return ((kbps.toLong() * durationSec.toLong() * 1000L) / 8L) to true
+        }
+        return null to true
+    }
+
     fun probeUrlHeaders(
         url: String,
         pageUrl: String,
         userAgent: String,
+        socksProxyPort: Int? = null,
     ): Pair<String?, Long?>? {
         if (!url.startsWith("http", true)) return null
-        return runCatching {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "HEAD"
-                instanceFollowRedirects = true
-                connectTimeout = 1500
-                readTimeout = 1500
-                if (userAgent.isNotBlank()) setRequestProperty("User-Agent", userAgent)
-                if (pageUrl.startsWith("http")) setRequestProperty("Referer", pageUrl)
-            }
+        val cookies = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
+        val headResult = runCatching {
+            val conn = openProbeConnection(url, "HEAD", pageUrl, userAgent, cookies, socksProxyPort)
             try {
-                if (conn.responseCode !in 200..399) return null
-                val contentType = conn.contentType
-                val contentLength = conn.contentLengthLong.takeIf { it > 0L }
-                contentType to contentLength
+                if (conn.responseCode !in 200..399) return@runCatching null
+                val ct = conn.contentType
+                val len = conn.contentLengthLong.takeIf { it > 0L }
+                ct to len
             } finally {
                 conn.disconnect()
             }
         }.getOrNull()
+
+        if (headResult?.second != null) return headResult
+
+        // Fallback: byte-range GET 0-0 to extract exact Content-Range total size on CDNs where HEAD omits it
+        return runCatching {
+            val conn = openProbeConnection(url, "GET", pageUrl, userAgent, cookies, socksProxyPort).apply {
+                setRequestProperty("Range", "bytes=0-0")
+            }
+            try {
+                if (conn.responseCode !in 200..299) return@runCatching headResult
+                val ct = conn.contentType ?: headResult?.first
+                val contentRange = conn.getHeaderField("Content-Range")
+                val totalFromRange = contentRange?.substringAfter('/')?.trim()?.toLongOrNull()
+                    ?.takeIf { it > 0L }
+                val len = totalFromRange ?: conn.contentLengthLong.takeIf { it > 0L } ?: headResult?.second
+                ct to len
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull() ?: headResult
+    }
+
+    private fun openProbeConnection(
+        url: String,
+        method: String,
+        pageUrl: String,
+        userAgent: String,
+        cookies: String?,
+        socksProxyPort: Int?,
+    ): HttpURLConnection {
+        val parsed = URL(url)
+        val conn = if (socksProxyPort != null && socksProxyPort > 0) {
+            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksProxyPort))
+            parsed.openConnection(proxy) as HttpURLConnection
+        } else {
+            parsed.openConnection() as HttpURLConnection
+        }
+        return conn.apply {
+            requestMethod = method
+            instanceFollowRedirects = true
+            connectTimeout = 2500
+            readTimeout = 2500
+            if (userAgent.isNotBlank()) setRequestProperty("User-Agent", userAgent)
+            if (pageUrl.startsWith("http")) setRequestProperty("Referer", pageUrl)
+            if (!cookies.isNullOrBlank()) setRequestProperty("Cookie", cookies)
+        }
     }
 
     fun publishFileToDestination(

@@ -21,6 +21,7 @@ import com.prade.prismbrowser.data.NewsRepository
 import com.prade.prismbrowser.data.ThumbnailStore
 import com.prade.prismbrowser.data.WeatherRepository
 import com.prade.prismbrowser.media.MediaDownloader
+import com.prade.prismbrowser.media.MediaSniffer
 import com.prade.prismbrowser.media.VideoExtractorEngine
 import com.prade.prismbrowser.model.BlockedTracker
 import com.prade.prismbrowser.model.BookmarkItem
@@ -34,6 +35,7 @@ import com.prade.prismbrowser.model.ExtractedPageMedia
 import com.prade.prismbrowser.model.GlassIntensity
 import com.prade.prismbrowser.model.HistoryItem
 import com.prade.prismbrowser.model.MediaKind
+import com.prade.prismbrowser.model.MediaVariant
 import com.prade.prismbrowser.model.NewsArticle
 import com.prade.prismbrowser.model.NewsCategory
 import com.prade.prismbrowser.model.OmniboxSuggestion
@@ -210,6 +212,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private var systemDarkTheme: Boolean = false
     private var suggestJob: Job? = null
     private var wgStatsJob: Job? = null
+    private var settingsSaveJob: Job? = null
     private var pendingVpnModeAfterConsent: VpnMode? = null
 
     private val privacyInterceptor = PrivacyInterceptor(
@@ -289,6 +292,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
 
             override fun onProgressChanged(tabId: String, progress: Int) {
+                val existing = _uiState.value.tabs.firstOrNull { it.id == tabId }
+                if (existing?.progress == progress) return
                 updateTab(tabId) { tab ->
                     tab.copy(
                         progress = progress,
@@ -365,6 +370,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         (script.urlContains.isBlank() ||
                             script.urlContains == "*" ||
                             url.contains(script.urlContains, ignoreCase = true))
+                }
+            }
+
+            override fun getTorSocksPort(): Int? {
+                val status = _uiState.value.vpnStatus
+                return if (status.mode == VpnMode.TOR_ONION && status.torSocksPort > 0) {
+                    status.torSocksPort
+                } else {
+                    null
                 }
             }
         },
@@ -1339,7 +1353,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _events.tryEmit(BrowserEvent.RequestSaveAs(media, suggested))
     }
 
-    fun downloadSniffedMedia(media: DetectedMedia, destinationUri: Uri? = null) {
+    fun downloadHlsVariant(media: DetectedMedia, variant: MediaVariant) {
+        downloadSniffedMedia(
+            media = media,
+            overridePlaylistUrl = variant.url,
+            variantLabel = variant.label,
+        )
+    }
+
+    fun downloadSniffedMedia(
+        media: DetectedMedia,
+        destinationUri: Uri? = null,
+        overridePlaylistUrl: String? = null,
+        variantLabel: String = "",
+    ) {
         _events.tryEmit(BrowserEvent.RequestRuntimePermissions)
         val active = _uiState.value.activeTab
         val ua = webViewManager.getUserAgent(active.id, active.isDesktopMode)
@@ -1357,13 +1384,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         mediaDownloadError = null,
                     )
                 }
-                showStatus("Downloading HLS stream segments…")
+                val labelInfo = variantLabel.ifBlank { media.quality }.let { if (it.isNotBlank()) " ($it)" else "" }
+                showStatus("Downloading HLS stream$labelInfo…")
                 val result = MediaDownloader.downloadHlsStream(
                     context = getApplication(),
                     item = media,
                     userAgent = ua,
                     socksProxyPort = socksPort,
                     customTreeUri = customTreeUri,
+                    overridePlaylistUrl = overridePlaylistUrl,
+                    variantLabel = variantLabel,
                     onProgress = { pct ->
                         _uiState.update {
                             it.copy(downloadingMediaProgress = it.downloadingMediaProgress + (media.id to pct))
@@ -1544,14 +1574,103 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun openSheet(sheet: ActiveSheet) {
         clearOmniboxSuggestions()
         _uiState.update { it.copy(activeSheet = sheet) }
-        if (sheet == ActiveSheet.MEDIA_SNIFFER &&
-            !_uiState.value.activeTab.isHome &&
-            _uiState.value.extractedMedia == null &&
-            !_uiState.value.isExtractingMedia
-        ) {
-            extractCurrentPageMedia()
+        if (sheet == ActiveSheet.MEDIA_SNIFFER) {
+            val active = _uiState.value.activeTab
+            if (!active.isHome) {
+                val extractedForSameUrl = _uiState.value.extractedMedia?.pageUrl == active.url
+                if (!extractedForSameUrl && !_uiState.value.isExtractingMedia) {
+                    _uiState.update { it.copy(extractedMedia = null, extractorError = null) }
+                    extractCurrentPageMedia()
+                }
+                enrichSniffedStreamsForActiveTab()
+            }
         } else if (sheet == ActiveSheet.VPN && !_uiState.value.isCheckingPublicIp) {
             checkPublicIp()
+        }
+    }
+
+    private fun enrichSniffedStreamsForActiveTab() {
+        val active = _uiState.value.activeTab
+        val tabId = active.id
+        val items = active.detectedMedia
+        if (items.isEmpty()) return
+        val ua = webViewManager.getUserAgent(tabId, active.isDesktopMode)
+        val socksPort = _uiState.value.vpnStatus.let {
+            if (it.mode == VpnMode.TOR_ONION && it.torSocksPort > 0) it.torSocksPort else null
+        }
+
+        items.forEach { media ->
+            if (media.kind == MediaKind.HLS && media.variants.isEmpty()) {
+                viewModelScope.launch {
+                    val masterText = MediaDownloader.fetchPlaylistText(
+                        url = media.downloadUrl,
+                        referer = media.pageUrl,
+                        userAgent = ua,
+                        socksProxyPort = socksPort,
+                    ) ?: return@launch
+                    val knownDuration = media.durationSec.takeIf { it > 0 }
+                        ?: _uiState.value.extractedMedia?.takeIf { it.pageUrl == media.pageUrl }?.durationSec
+                        ?: 0
+                    val rawVariants = MediaSniffer.parseHlsMasterVariants(
+                        playlistText = masterText,
+                        baseUrl = media.downloadUrl,
+                        durationSec = knownDuration,
+                    )
+                    if (rawVariants.isNotEmpty()) {
+                        var resolvedDuration = knownDuration
+                        if (resolvedDuration == 0) {
+                            val firstMediaText = MediaDownloader.fetchPlaylistText(
+                                url = rawVariants.first().url,
+                                referer = media.pageUrl,
+                                userAgent = ua,
+                                socksProxyPort = socksPort,
+                            )
+                            if (firstMediaText != null) {
+                                resolvedDuration = MediaSniffer.computeHlsPlaylistDurationSec(firstMediaText)
+                            }
+                        }
+                        val finalVariants = if (resolvedDuration > 0 && knownDuration == 0) {
+                            MediaSniffer.parseHlsMasterVariants(masterText, media.downloadUrl, resolvedDuration)
+                        } else {
+                            rawVariants
+                        }
+                        val bestVariant = finalVariants.firstOrNull()
+                        recordDetectedMedia(
+                            tabId,
+                            media.copy(
+                                variants = finalVariants,
+                                durationSec = resolvedDuration.coerceAtLeast(media.durationSec),
+                                quality = media.quality.ifBlank { bestVariant?.label.orEmpty() },
+                                sizeBytes = media.sizeBytes ?: bestVariant?.estimatedSizeBytes,
+                            ),
+                        )
+                    } else if (knownDuration == 0) {
+                        val d = MediaSniffer.computeHlsPlaylistDurationSec(masterText)
+                        if (d > 0) {
+                            recordDetectedMedia(tabId, media.copy(durationSec = d))
+                        }
+                    }
+                }
+            } else if ((media.kind == MediaKind.VIDEO || media.kind == MediaKind.AUDIO) && media.sizeBytes == null) {
+                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val probed = VideoExtractorEngine.probeUrlHeaders(
+                        url = media.downloadUrl,
+                        pageUrl = media.pageUrl,
+                        userAgent = ua,
+                        socksProxyPort = socksPort,
+                    )
+                    val len = probed?.second
+                    if (len != null && len > 0L) {
+                        recordDetectedMedia(
+                            tabId,
+                            media.copy(
+                                sizeBytes = len,
+                                contentType = probed.first ?: media.contentType,
+                            ),
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -1570,9 +1689,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onCleared() {
         super.onCleared()
+        settingsSaveJob?.cancel()
+        store.saveSettings(_uiState.value.settings)
         wgStatsJob?.cancel()
         torManager.stop()
         webViewManager.destroyAll()
+    }
+
+    private fun scheduleDebouncedSettingsSave() {
+        settingsSaveJob?.cancel()
+        settingsSaveJob = viewModelScope.launch {
+            delay(1500)
+            store.saveSettings(_uiState.value.settings)
+        }
     }
 
     private fun recordBlockedTracker(tabId: String, tracker: BlockedTracker) {
@@ -1598,7 +1727,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             )
             state.copy(tabs = updatedTabs, settings = nextSettings)
         }
-        store.saveSettings(_uiState.value.settings)
+        scheduleDebouncedSettingsSave()
     }
 
     private fun recordDetectedMedia(tabId: String, item: DetectedMedia) {
@@ -1612,6 +1741,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     if (existingIdx >= 0) {
                         val existing = list[existingIdx]
                         val preferNew = item.source != "dom" && existing.source == "dom"
+                        val mergedVariants = if (item.variants.isNotEmpty()) item.variants else existing.variants
                         list[existingIdx] = existing.copy(
                             kind = if (preferNew) item.kind else existing.kind,
                             formatLabel = if (preferNew) item.formatLabel else existing.formatLabel,
@@ -1622,8 +1752,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                             sizeBytes = listOfNotNull(existing.sizeBytes, item.sizeBytes).maxOrNull(),
                             title = existing.title.ifBlank { item.title },
                             quality = if (preferNew) item.quality.ifBlank { existing.quality } else existing.quality.ifBlank { item.quality },
+                            durationSec = maxOf(existing.durationSec, item.durationSec),
                             trackRole = if (preferNew) item.trackRole else existing.trackRole,
                             contentType = item.contentType.ifBlank { existing.contentType },
+                            variants = mergedVariants,
                         )
                     } else {
                         list.add(0, item)
