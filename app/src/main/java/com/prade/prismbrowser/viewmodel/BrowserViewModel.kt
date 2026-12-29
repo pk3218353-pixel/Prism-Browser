@@ -2,17 +2,21 @@ package com.prade.prismbrowser.viewmodel
 
 import android.app.Activity
 import android.app.Application
+import android.app.DownloadManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.net.VpnService
 import android.view.View
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.prade.prismbrowser.data.BrowserPreferencesStore
@@ -45,6 +49,7 @@ import com.prade.prismbrowser.model.SpeedDialItem
 import com.prade.prismbrowser.model.SuggestionSource
 import com.prade.prismbrowser.model.TabWorkspace
 import com.prade.prismbrowser.model.ThemeMode
+import com.prade.prismbrowser.model.ThemePalette
 import com.prade.prismbrowser.model.UserscriptItem
 import com.prade.prismbrowser.model.VpnConnectionState
 import com.prade.prismbrowser.model.VpnMode
@@ -61,6 +66,9 @@ import com.prade.prismbrowser.vpn.PrismLocalDnsVpnService
 import com.prade.prismbrowser.vpn.TorProxyManager
 import com.prade.prismbrowser.vpn.WireGuardTunnelManager
 import com.prade.prismbrowser.webview.PrismWebViewManager
+import java.io.File
+import java.io.FileOutputStream
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -72,6 +80,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class ActiveSheet {
     NONE,
@@ -80,6 +89,7 @@ enum class ActiveSheet {
     MEDIA_SNIFFER,
     VPN,
     BOOKMARKS_HISTORY,
+    DOWNLOADS,
     SETTINGS,
 }
 
@@ -153,8 +163,10 @@ sealed interface BrowserEvent {
     data class LaunchIntent(val intent: Intent, val fallbackUrl: String?) : BrowserEvent
     data class RequestVpnPermission(val intent: Intent) : BrowserEvent
     data object RequestRuntimePermissions : BrowserEvent
+    data object RequestLocationPermission : BrowserEvent
     data class RequestSaveAs(val media: DetectedMedia, val suggestedName: String) : BrowserEvent
     data object RequestChooseDownloadFolder : BrowserEvent
+    data object RequestChooseWallpaper : BrowserEvent
 }
 
 class BrowserViewModel(application: Application) : AndroidViewModel(application) {
@@ -190,6 +202,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             settings = initialSettings,
             bookmarks = store.loadBookmarks(),
             history = store.loadHistory(),
+            downloads = store.loadDownloads(),
             speedDials = store.defaultSpeedDials(),
             allowlistedHosts = store.loadAllowlistedHosts(),
             siteRules = store.loadSiteRules(),
@@ -329,12 +342,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
 
             override fun onDownloadStarted(item: DownloadItem) {
-                _uiState.update { state ->
-                    state.copy(
-                        downloads = listOf(item) + state.downloads,
-                        statusBanner = "Downloading ${item.fileName}",
-                    )
-                }
+                recordDownloadItem(item, "Downloading ${item.fileName}")
             }
 
             override fun onEnterFullscreen(view: View, callback: WebChromeClient.CustomViewCallback) {
@@ -894,10 +902,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             _uiState.update { state ->
                 result.fold(
                     onSuccess = { dl ->
+                        val next = (listOf(dl) + state.downloads).take(150)
+                        store.saveDownloads(next)
                         state.copy(
                             extractorDownloadProgress = null,
                             extractorError = null,
-                            downloads = listOf(dl) + state.downloads,
+                            downloads = next,
                             statusBanner = "Saved: ${dl.fileName}",
                         )
                     },
@@ -1020,13 +1030,39 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun refreshWeather() {
         viewModelScope.launch {
             _uiState.update { it.copy(isWeatherLoading = true) }
-            val result = WeatherRepository.fetchCurrentWeather(_uiState.value.settings.weatherCityOverride)
+            val cityOverride = _uiState.value.settings.weatherCityOverride
+            val deviceLoc = if (cityOverride.isBlank()) {
+                WeatherRepository.readDeviceCoarseLocation(getApplication())
+            } else {
+                null
+            }
+            val result = WeatherRepository.fetchCurrentWeather(
+                cityOverride = cityOverride,
+                deviceCoordinates = deviceLoc?.first,
+                deviceCityName = deviceLoc?.second.orEmpty(),
+            )
             _uiState.update { state ->
                 state.copy(
                     weather = result.getOrNull() ?: state.weather,
                     isWeatherLoading = false,
                 )
             }
+        }
+    }
+
+    fun requestWeatherLocationPermission() {
+        _events.tryEmit(BrowserEvent.RequestLocationPermission)
+    }
+
+    fun onLocationPermissionResult(granted: Boolean) {
+        if (granted) {
+            if (_uiState.value.settings.weatherCityOverride.isNotBlank()) {
+                updateSettings { it.copy(weatherCityOverride = "") }
+            }
+            refreshWeather()
+            showStatus("Updating weather from device location…")
+        } else {
+            showStatus("Location denied — tap Edit City on weather card to set manually")
         }
     }
 
@@ -1405,12 +1441,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     val nextProg = state.downloadingMediaProgress - media.id
                     result.fold(
                         onSuccess = { dl ->
+                            val nextDownloads = (listOf(dl) + state.downloads).take(150)
+                            store.saveDownloads(nextDownloads)
                             state.copy(
                                 downloadingMediaIds = nextSet,
                                 downloadingMediaProgress = nextProg,
                                 mediaDownloadError = null,
-                                downloads = listOf(dl) + state.downloads,
-                                statusBanner = "Saved ${dl.fileName} to Downloads",
+                                downloads = nextDownloads,
+                                statusBanner = "Saved ${dl.fileName}",
                             )
                         },
                         onFailure = { err ->
@@ -1453,12 +1491,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     val nextProg = state.downloadingMediaProgress - media.id
                     result.fold(
                         onSuccess = { dl ->
+                            val nextDownloads = (listOf(dl) + state.downloads).take(150)
+                            store.saveDownloads(nextDownloads)
                             state.copy(
                                 downloadingMediaIds = nextSet,
                                 downloadingMediaProgress = nextProg,
                                 mediaDownloadError = null,
-                                downloads = listOf(dl) + state.downloads,
-                                statusBanner = "Saved ${dl.fileName} to Downloads",
+                                downloads = nextDownloads,
+                                statusBanner = "Saved ${dl.fileName}",
                             )
                         },
                         onFailure = { err ->
@@ -1505,6 +1545,62 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setThemeMode(mode: ThemeMode) {
         updateSettings { it.copy(themeMode = mode) }
         webViewManager.applyThemeToAll(isEffectiveDarkTheme())
+    }
+
+    fun setThemePalette(palette: ThemePalette) {
+        updateSettings { it.copy(themePalette = palette) }
+        showStatus("Theme: ${palette.label}")
+    }
+
+    fun requestChooseWallpaper() {
+        _events.tryEmit(BrowserEvent.RequestChooseWallpaper)
+    }
+
+    fun onWallpaperPicked(uri: Uri?) {
+        if (uri == null) return
+        viewModelScope.launch {
+            val savedPath = withContext(Dispatchers.IO) {
+                runCatching {
+                    val app = getApplication<Application>()
+                    val dir = File(app.filesDir, "wallpapers").apply { if (!exists()) mkdirs() }
+                    val outFile = File(dir, "custom_wallpaper_${System.currentTimeMillis()}.jpg")
+                    // Clean up older wallpapers
+                    dir.listFiles()?.forEach { it.delete() }
+
+                    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    app.contentResolver.openInputStream(uri)?.use {
+                        BitmapFactory.decodeStream(it, null, boundsOpts)
+                    }
+                    val maxDim = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+                    val sample = if (maxDim > 1600) (maxDim / 1600).coerceAtLeast(1) else 1
+                    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                    val bmp = app.contentResolver.openInputStream(uri)?.use {
+                        BitmapFactory.decodeStream(it, null, decodeOpts)
+                    } ?: return@runCatching null
+
+                    FileOutputStream(outFile).use { out ->
+                        bmp.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                    }
+                    bmp.recycle()
+                    outFile.absolutePath
+                }.getOrNull()
+            }
+            if (savedPath != null) {
+                updateSettings { it.copy(customWallpaperPath = savedPath) }
+                showStatus("Custom wallpaper applied")
+            } else {
+                showStatus("Could not load selected image")
+            }
+        }
+    }
+
+    fun clearCustomWallpaper() {
+        val oldPath = _uiState.value.settings.customWallpaperPath
+        if (oldPath.isNotBlank()) {
+            runCatching { File(oldPath).delete() }
+        }
+        updateSettings { it.copy(customWallpaperPath = "") }
+        showStatus("Restored gradient theme backdrop")
     }
 
     fun setGlassIntensity(intensity: GlassIntensity) {
@@ -1574,7 +1670,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun openSheet(sheet: ActiveSheet) {
         clearOmniboxSuggestions()
         _uiState.update { it.copy(activeSheet = sheet) }
-        if (sheet == ActiveSheet.MEDIA_SNIFFER) {
+        if (sheet == ActiveSheet.TABS) {
+            captureActiveTabThumbnail()
+        } else if (sheet == ActiveSheet.MEDIA_SNIFFER) {
             val active = _uiState.value.activeTab
             if (!active.isHome) {
                 val extractedForSameUrl = _uiState.value.extractedMedia?.pageUrl == active.url
@@ -1586,6 +1684,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
         } else if (sheet == ActiveSheet.VPN && !_uiState.value.isCheckingPublicIp) {
             checkPublicIp()
+        }
+    }
+
+    private fun captureActiveTabThumbnail() {
+        val active = _uiState.value.activeTab
+        if (active.isHome || active.isIncognito || !active.url.startsWith("http")) return
+        val webView = webViewManager.getExistingWebView(active.id) ?: return
+        val tabId = active.id
+        val url = active.url
+        viewModelScope.launch {
+            val path = thumbnailStore.captureAndSave(webView, url, forceRefresh = true)
+            if (path != null) {
+                attachThumbnail(tabId, url, path)
+            }
         }
     }
 
@@ -1812,6 +1924,123 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             val next = transform(state.settings)
             store.saveSettings(next)
             state.copy(settings = next)
+        }
+    }
+
+    fun showExitHint() {
+        showStatus("Press back again to exit")
+    }
+
+    private fun recordDownloadItem(item: DownloadItem, banner: String) {
+        _uiState.update { state ->
+            val next = (listOf(item) + state.downloads).take(150)
+            store.saveDownloads(next)
+            state.copy(
+                downloads = next,
+                statusBanner = banner,
+            )
+        }
+    }
+
+    fun removeDownload(id: String) {
+        val next = _uiState.value.downloads.filterNot { it.id == id }
+        store.saveDownloads(next)
+        _uiState.update { it.copy(downloads = next) }
+    }
+
+    fun clearDownloads() {
+        store.saveDownloads(emptyList())
+        _uiState.update {
+            it.copy(
+                downloads = emptyList(),
+                statusBanner = "Download list cleared (files kept on storage)",
+            )
+        }
+    }
+
+    fun openDownloadedFile(item: DownloadItem) {
+        val resolved = resolveShareableUri(item)
+        if (resolved == null) {
+            showStatus("File unavailable — open Downloads/${VideoExtractorEngine.DOWNLOADS_SUBFOLDER} in Files app")
+            return
+        }
+        val (uri, mime) = resolved
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        _events.tryEmit(BrowserEvent.LaunchIntent(viewIntent, fallbackUrl = null))
+    }
+
+    fun shareDownloadedFile(item: DownloadItem) {
+        val resolved = resolveShareableUri(item)
+        if (resolved == null) {
+            copyToClipboard("download URL", item.url)
+            return
+        }
+        val (uri, mime) = resolved
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, item.fileName)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(sendIntent, "Share ${item.fileName}")
+        _events.tryEmit(BrowserEvent.LaunchIntent(chooser, fallbackUrl = null))
+    }
+
+    private fun resolveShareableUri(item: DownloadItem): Pair<Uri, String>? {
+        val app = getApplication<Application>()
+        var targetUri: Uri? = null
+
+        if (item.localUri.isNotBlank()) {
+            val parsed = runCatching { Uri.parse(item.localUri) }.getOrNull()
+            if (parsed != null) {
+                targetUri = if (parsed.scheme == "file") {
+                    val file = parsed.path?.let { File(it) }
+                    if (file != null && file.exists()) {
+                        runCatching {
+                            FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
+                        }.getOrNull()
+                    } else {
+                        null
+                    }
+                } else {
+                    val canOpen = runCatching {
+                        app.contentResolver.openAssetFileDescriptor(parsed, "r")?.use { true } ?: false
+                    }.getOrDefault(false)
+                    if (canOpen) parsed else null
+                }
+            }
+        }
+
+        if (targetUri == null && item.systemDownloadId > 0L) {
+            val dm = app.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+            targetUri = runCatching { dm?.getUriForDownloadedFile(item.systemDownloadId) }.getOrNull()
+        }
+
+        val finalUri = targetUri ?: return null
+        val inferredMime = inferMimeType(item, finalUri, app)
+        return finalUri to inferredMime
+    }
+
+    private fun inferMimeType(item: DownloadItem, uri: Uri, context: Context): String {
+        val fromItem = item.mimeType.trim()
+        if (fromItem.isNotBlank() && fromItem != "application/octet-stream") return fromItem
+        val ext = item.fileName.substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            "mp4", "m4v" -> "video/mp4"
+            "webm" -> "video/webm"
+            "mkv" -> "video/x-matroska"
+            "ts" -> "video/mp2t"
+            "m4a", "aac" -> "audio/mp4"
+            "mp3" -> "audio/mpeg"
+            "opus", "ogg" -> "audio/ogg"
+            "pdf" -> "application/pdf"
+            "png" -> "image/png"
+            "jpg", "jpeg" -> "image/jpeg"
+            "webp" -> "image/webp"
+            else -> context.contentResolver.getType(uri) ?: "*/*"
         }
     }
 

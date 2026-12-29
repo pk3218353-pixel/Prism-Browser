@@ -1,6 +1,7 @@
 package com.prade.prismbrowser.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -27,14 +28,23 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Newspaper
-import androidx.compose.material.icons.rounded.NorthEast
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material.icons.rounded.VpnLock
@@ -55,8 +65,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.prade.prismbrowser.model.BookmarkItem
@@ -75,6 +87,7 @@ import com.prade.prismbrowser.ui.components.GlassPillBadge
 import com.prade.prismbrowser.ui.components.GlassSurface
 import com.prade.prismbrowser.ui.components.OmniboxSuggestionsDropdown
 import com.prade.prismbrowser.ui.components.PageThumbnailCard
+import com.prade.prismbrowser.ui.components.rememberRemoteImageBitmap
 import com.prade.prismbrowser.ui.theme.LocalPrismColors
 
 @Composable
@@ -97,16 +110,19 @@ fun BrowserHomeScreen(
     onSelectSearchEngine: (SearchEngine) -> Unit,
     onNavigate: (String) -> Unit,
     onRefreshWeather: () -> Unit,
+    onRequestWeatherLocation: () -> Unit,
+    onSetWeatherCity: (String) -> Unit,
     onSelectNewsCategory: (NewsCategory) -> Unit,
     onOpenPrivacyDashboard: () -> Unit,
     onOpenVpn: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalPrismColors.current
     var query by remember { mutableStateOf("") }
     var showEnginePicker by remember { mutableStateOf(false) }
     val searchEngine = SearchEngine.fromId(settings.searchEngineId)
-    val columns = if (isTvMode) 4 else 2
+    val columns = if (isTvMode) 8 else 4
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
@@ -295,7 +311,7 @@ fun BrowserHomeScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Minimal Privacy & VPN strip
+                // Minimal Privacy, VPN & Theme strip
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -308,22 +324,31 @@ fun BrowserHomeScreen(
                         onClick = onOpenVpn,
                     )
                     GlassPillBadge(
-                        text = "${settings.totalLifetimeTrackersBlocked} Trackers Blocked",
+                        text = "${settings.totalLifetimeTrackersBlocked} Blocked",
                         icon = Icons.Rounded.Shield,
                         tint = colors.shieldGreen,
                         onClick = onOpenPrivacyDashboard,
+                    )
+                    GlassPillBadge(
+                        text = "Themes",
+                        icon = Icons.Rounded.Palette,
+                        tint = colors.accentSecondary,
+                        onClick = onOpenSettings,
                     )
                 }
             }
         }
 
-        // Weather Glass Card
+        // Weather Glass Card with Device Location & Quick City Override
         if (settings.showHomeWeatherAndNews && !isIncognito) {
             item(span = { GridItemSpan(columns) }) {
                 WeatherGlassCard(
                     weather = weather,
+                    cityOverride = settings.weatherCityOverride,
                     isLoading = isWeatherLoading,
                     onRefresh = onRefreshWeather,
+                    onUseDeviceLocation = onRequestWeatherLocation,
+                    onSaveCityOverride = onSetWeatherCity,
                     onOpenForecast = {
                         val city = settings.weatherCityOverride.ifBlank { weather?.locationName.orEmpty() }
                         val target = if (city.isNotBlank()) "https://wttr.in/$city" else "https://wttr.in"
@@ -383,7 +408,7 @@ fun BrowserHomeScreen(
             }
         }
 
-        // Quick Launch Speed Dial Grid
+        // Quick Launch Icon Grid (4 columns mobile, 8 TV)
         item(span = { GridItemSpan(columns) }) {
             Text(
                 text = "Quick Launch",
@@ -394,13 +419,13 @@ fun BrowserHomeScreen(
         }
 
         items(speedDials, key = { it.id }) { item ->
-            SpeedDialGlassCard(
+            SpeedDialIconTile(
                 item = item,
                 onClick = { onNavigate(item.url) },
             )
         }
 
-        // Live News Feed
+        // Visual Live News Thumbnail Carousel
         if (settings.showHomeWeatherAndNews && !isIncognito) {
             item(span = { GridItemSpan(columns) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -440,14 +465,18 @@ fun BrowserHomeScreen(
                             )
                         }
                     }
-                }
-            }
 
-            items(newsArticles, key = { it.id }) { article ->
-                NewsGlassCard(
-                    article = article,
-                    onClick = { onNavigate(article.url) },
-                )
+                    if (newsArticles.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(newsArticles, key = { it.id }) { article ->
+                                NewsThumbnailTile(
+                                    article = article,
+                                    onClick = { onNavigate(article.url) },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -456,15 +485,21 @@ fun BrowserHomeScreen(
 @Composable
 private fun WeatherGlassCard(
     weather: WeatherInfo?,
+    cityOverride: String,
     isLoading: Boolean,
     onRefresh: () -> Unit,
+    onUseDeviceLocation: () -> Unit,
+    onSaveCityOverride: (String) -> Unit,
     onOpenForecast: () -> Unit,
 ) {
     val colors = LocalPrismColors.current
+    var editingCity by remember { mutableStateOf(false) }
+    var cityDraft by remember(cityOverride) { mutableStateOf(cityOverride) }
+
     val cond = weather?.condition?.lowercase().orEmpty()
     val warmSky = cond.contains("sun") || cond.contains("clear")
-    val gradientStart = if (warmSky) Color(0xFFF59E0B) else Color(0xFF38BDF8)
-    val gradientEnd = if (warmSky) Color(0xFF38BDF8) else Color(0xFF818CF8)
+    val gradientStart = if (warmSky) Color(0xFFF59E0B) else colors.accent
+    val gradientEnd = if (warmSky) colors.accent else colors.accentSecondary
 
     GlassSurface(
         shape = RoundedCornerShape(22.dp),
@@ -472,8 +507,7 @@ private fun WeatherGlassCard(
         onClick = onOpenForecast,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
@@ -484,214 +518,357 @@ private fun WeatherGlassCard(
                         ),
                     ),
                 )
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF38BDF8).copy(alpha = 0.20f)),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.WbSunny,
-                    contentDescription = "Weather",
-                    tint = Color(0xFFFBBF24),
-                    modifier = Modifier.size(26.dp),
-                )
-            }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                if (weather != null) {
-                    Text(
-                        text = "${weather.locationName} • ${weather.temperatureC}°C",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textPrimary,
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(gradientStart.copy(alpha = 0.20f)),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WbSunny,
+                        contentDescription = "Weather",
+                        tint = if (warmSky) Color(0xFFFBBF24) else colors.accent,
+                        modifier = Modifier.size(24.dp),
                     )
-                    Text(
-                        text = "${weather.condition} • H ${weather.highC}° / L ${weather.lowC}° • Feels ${weather.feelsLikeC}°C",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(top = 4.dp),
-                    ) {
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    if (weather != null) {
+                        Text(
+                            text = "${weather.locationName} • ${weather.temperatureC}°C",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary,
+                        )
+                        Text(
+                            text = "${weather.condition} • H ${weather.highC}° / L ${weather.lowC}° • Feels ${weather.feelsLikeC}°C",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(top = 4.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.WaterDrop,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = "${weather.humidityPercent}%",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.textSecondary,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WaterDrop,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = "${weather.humidityPercent}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textSecondary,
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Air,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = "${weather.windKmh} km/h",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textSecondary,
+                                )
+                            }
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    } else {
+                        Text(
+                            text = if (isLoading) "Loading local weather…" else "Weather unavailable offline",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.textPrimary,
+                        )
+                        Text(
+                            text = "Tap GPS icon for local city or edit city manually",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GlassIconButton(
+                        icon = Icons.Rounded.MyLocation,
+                        contentDescription = "Use current device location",
+                        tint = if (cityOverride.isBlank()) colors.shieldGreen else colors.textSecondary,
+                        size = 32.dp,
+                        onClick = {
+                            editingCity = false
+                            onUseDeviceLocation()
+                        },
+                    )
+                    GlassIconButton(
+                        icon = Icons.Rounded.Edit,
+                        contentDescription = "Set city manually",
+                        active = editingCity,
+                        size = 32.dp,
+                        onClick = { editingCity = !editingCity },
+                    )
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            color = colors.accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    } else {
+                        GlassIconButton(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh weather",
+                            size = 32.dp,
+                            onClick = onRefresh,
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = editingCity) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                ) {
+                    GlassSurface(
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.CenterStart,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 12.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Air,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = "${weather.windKmh} km/h",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.textSecondary,
+                            if (cityDraft.isEmpty()) {
+                                Text(
+                                    text = "Enter city (e.g. Bengaluru, London)…",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            BasicTextField(
+                                value = cityDraft,
+                                onValueChange = { cityDraft = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+                                cursorBrush = SolidColor(colors.accent),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        onSaveCityOverride(cityDraft)
+                                        editingCity = false
+                                    },
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
-                } else {
-                    Text(
-                        text = if (isLoading) "Loading local weather…" else "Weather unavailable offline",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.textPrimary,
-                    )
-                    Text(
-                        text = "Tap to open wttr.in forecast or refresh",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.textSecondary,
+                    GlassPillBadge(
+                        text = "Apply",
+                        tint = colors.shieldGreen,
+                        onClick = {
+                            onSaveCityOverride(cityDraft)
+                            editingCity = false
+                        },
                     )
                 }
-            }
-            if (isLoading) {
-                CircularProgressIndicator(
-                    strokeWidth = 2.dp,
-                    color = colors.accent,
-                    modifier = Modifier.size(20.dp),
-                )
-            } else {
-                GlassIconButton(
-                    icon = Icons.Rounded.Refresh,
-                    contentDescription = "Refresh weather",
-                    size = 36.dp,
-                    onClick = onRefresh,
-                )
             }
         }
     }
 }
 
 @Composable
-private fun NewsGlassCard(
+private fun NewsThumbnailTile(
     article: NewsArticle,
     onClick: () -> Unit,
 ) {
     val colors = LocalPrismColors.current
+    val heroBitmap = rememberRemoteImageBitmap(article.imageUrl)
+
     GlassSurface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
+        accentTint = colors.accent,
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .width(228.dp)
+            .height(192.dp),
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 16:9 Thumbnail Area
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(108.dp)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                colors.accent.copy(alpha = 0.28f),
+                                colors.accentSecondary.copy(alpha = 0.22f),
+                            ),
+                        ),
+                    ),
+            ) {
+                if (heroBitmap != null) {
+                    Image(
+                        bitmap = heroBitmap,
+                        contentDescription = article.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Newspaper,
+                        contentDescription = null,
+                        tint = colors.accent.copy(alpha = 0.85f),
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+
+                // Bottom contrast gradient + source chip
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.52f),
+                                ),
+                            ),
+                        ),
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(8.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        text = article.source,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            // Uniform 2-Line Headline Footer
+            Column(
+                verticalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
             ) {
                 Text(
-                    text = article.source,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.accent,
+                    text = article.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (article.publishedLabel.isNotBlank()) {
                     Text(
                         text = article.publishedLabel,
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            Text(
-                text = article.title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = colors.textPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
 
 @Composable
-private fun SpeedDialGlassCard(
+private fun SpeedDialIconTile(
     item: SpeedDialItem,
     onClick: () -> Unit,
 ) {
     val colors = LocalPrismColors.current
     val accent = Color(item.accentHex)
+    val iconVector = when (item.id) {
+        "ddg" -> Icons.Rounded.Shield
+        "wiki" -> Icons.Rounded.MenuBook
+        "yt" -> Icons.Rounded.PlayArrow
+        "gh" -> Icons.Rounded.Code
+        "hn" -> Icons.Rounded.TrendingUp
+        "mdn" -> Icons.Rounded.Description
+        "archive" -> Icons.Rounded.AccountBalance
+        "weather" -> Icons.Rounded.WbSunny
+        else -> Icons.Rounded.Language
+    }
 
-    GlassSurface(
-        shape = RoundedCornerShape(20.dp),
-        accentTint = accent,
-        onClick = onClick,
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .height(86.dp),
+            .padding(vertical = 2.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+        GlassSurface(
+            shape = RoundedCornerShape(18.dp),
+            accentTint = accent,
+            onClick = onClick,
+            modifier = Modifier.size(56.dp),
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.22f)),
+                    .fillMaxSize()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                accent.copy(alpha = if (colors.isDark) 0.28f else 0.22f),
+                                colors.accentSecondary.copy(alpha = 0.08f),
+                            ),
+                        ),
+                    ),
             ) {
-                Text(
-                    text = item.title.take(1).uppercase(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = accent,
+                Icon(
+                    imageVector = iconVector,
+                    contentDescription = item.title,
+                    tint = accent,
+                    modifier = Modifier.size(26.dp),
                 )
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = item.subtitle,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Icon(
-                imageVector = Icons.Rounded.NorthEast,
-                contentDescription = null,
-                tint = colors.textSecondary.copy(alpha = 0.7f),
-                modifier = Modifier.size(16.dp),
-            )
         }
+        Text(
+            text = item.title,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
     }
 }

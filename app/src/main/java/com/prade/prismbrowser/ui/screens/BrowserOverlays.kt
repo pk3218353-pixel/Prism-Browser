@@ -2,6 +2,7 @@ package com.prade.prismbrowser.ui.screens
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,7 +21,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -38,15 +45,19 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Merge
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -68,6 +79,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -84,6 +96,7 @@ import com.prade.prismbrowser.model.MediaKind
 import com.prade.prismbrowser.model.MediaVariant
 import com.prade.prismbrowser.model.TabWorkspace
 import com.prade.prismbrowser.model.ThemeMode
+import com.prade.prismbrowser.model.ThemePalette
 import com.prade.prismbrowser.model.TrackRole
 import com.prade.prismbrowser.model.VpnConnectionState
 import com.prade.prismbrowser.model.VpnMode
@@ -138,6 +151,7 @@ fun GlassModalHost(
                 ActiveSheet.MEDIA_SNIFFER -> MediaSnifferContent(state, viewModel)
                 ActiveSheet.VPN -> VpnOverlayContent(state, viewModel)
                 ActiveSheet.BOOKMARKS_HISTORY -> LibraryOverlayContent(state, viewModel)
+                ActiveSheet.DOWNLOADS -> DownloadsOverlayContent(state, viewModel)
                 ActiveSheet.SETTINGS -> SettingsOverlayContent(state, viewModel)
                 ActiveSheet.NONE -> Unit
             }
@@ -280,6 +294,12 @@ private fun MediaSnifferContent(
                                     onClick = viewModel::resetDownloadFolderToDefault,
                                 )
                             }
+                            GlassPillBadge(
+                                text = "Downloads (${state.downloads.size})",
+                                icon = Icons.Rounded.Download,
+                                tint = colors.accentSecondary,
+                                onClick = { viewModel.openSheet(ActiveSheet.DOWNLOADS) },
+                            )
                         }
                     }
                 }
@@ -1270,17 +1290,32 @@ private fun TabsOverlayContent(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 20.dp),
+        val columns = if (state.isTvMode) 3 else 2
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize(),
         ) {
-            items(workspaceTabs, key = { it.id }) { tab ->
+            gridItems(workspaceTabs, key = { it.id }) { tab ->
                 val isSelected = tab.id == state.activeTabId
                 val thumb = rememberThumbnailBitmap(tab.thumbnailPath)
+                val accent = when {
+                    tab.isIncognito -> colors.incognitoTint
+                    isSelected -> colors.accent
+                    else -> colors.glassBorderStart
+                }
+                val hostLabel = remember(tab.url) {
+                    if (tab.url.isBlank()) {
+                        "Home Dashboard"
+                    } else {
+                        com.prade.prismbrowser.privacy.UrlResolver.extractHost(tab.url)?.removePrefix("www.") ?: tab.url
+                    }
+                }
+
                 GlassSurface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(20.dp),
                     elevated = isSelected,
                     accentTint = when {
                         tab.isIncognito -> colors.incognitoTint
@@ -1288,21 +1323,77 @@ private fun TabsOverlayContent(
                         else -> null
                     },
                     onClick = { viewModel.selectTab(tab.id) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (state.isTvMode) 216.dp else 204.dp)
+                        .then(
+                            if (isSelected) {
+                                Modifier.border(
+                                    width = 1.6.dp,
+                                    brush = Brush.linearGradient(listOf(colors.accent, colors.accentSecondary)),
+                                    shape = RoundedCornerShape(20.dp),
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                    ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // Top bar of card: Tab title + close button
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 6.dp),
+                        ) {
+                            Icon(
+                                imageVector = when {
+                                    tab.isIncognito -> Icons.Rounded.VisibilityOff
+                                    tab.isHome -> Icons.Rounded.Home
+                                    else -> Icons.Rounded.Shield
+                                },
+                                contentDescription = null,
+                                tint = when {
+                                    tab.isIncognito -> colors.incognitoTint
+                                    isSelected -> colors.accent
+                                    else -> colors.textSecondary
+                                },
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = tab.title.ifBlank { if (tab.isHome) "Home" else "New Tab" },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            GlassIconButton(
+                                icon = Icons.Rounded.Close,
+                                contentDescription = "Close tab",
+                                size = 24.dp,
+                                onClick = { viewModel.closeTab(tab.id) },
+                            )
+                        }
+
+                        // Visual Page Thumbnail Preview
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .width(56.dp)
-                                .height(42.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(colors.accent.copy(alpha = 0.16f)),
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .padding(horizontal = 6.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            accent.copy(alpha = if (colors.isDark) 0.22f else 0.16f),
+                                            colors.accentSecondary.copy(alpha = if (colors.isDark) 0.14f else 0.10f),
+                                        ),
+                                    ),
+                                ),
                         ) {
                             if (thumb != null) {
                                 Image(
@@ -1312,49 +1403,91 @@ private fun TabsOverlayContent(
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             } else {
-                                Icon(
-                                    imageVector = if (tab.isIncognito) Icons.Rounded.VisibilityOff else Icons.Rounded.Shield,
-                                    contentDescription = null,
-                                    tint = if (tab.isIncognito) colors.incognitoTint else colors.accent,
-                                    modifier = Modifier.size(20.dp),
-                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(accent.copy(alpha = 0.22f)),
+                                    ) {
+                                        if (tab.isHome || tab.isIncognito) {
+                                            Icon(
+                                                imageVector = if (tab.isIncognito) Icons.Rounded.VisibilityOff else Icons.Rounded.Home,
+                                                contentDescription = null,
+                                                tint = if (tab.isIncognito) colors.incognitoTint else colors.accent,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        } else {
+                                            Text(
+                                                text = hostLabel.take(1).uppercase(),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = colors.textPrimary,
+                                            )
+                                        }
+                                    }
+                                    if (tab.isIncognito) {
+                                        Text(
+                                            text = "Private",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.incognitoTint,
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (tab.totalBlockedCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(6.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.glassElevatedFill.copy(alpha = 0.85f))
+                                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                                ) {
+                                    Text(
+                                        text = "${tab.totalBlockedCount} blocked",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.shieldGreen,
+                                    )
+                                }
+                            }
+                            if (isSelected) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(6.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accent.copy(alpha = 0.90f))
+                                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                                ) {
+                                    Text(
+                                        text = "Active",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                    )
+                                }
                             }
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = tab.title.ifBlank { "New Tab" },
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = tab.url.ifBlank { "Home Dashboard" },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (tab.totalBlockedCount > 0) {
-                            GlassPillBadge(
-                                text = "${tab.totalBlockedCount}",
-                                icon = Icons.Rounded.Shield,
-                                tint = colors.shieldGreen,
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                        }
-                        GlassIconButton(
-                            icon = Icons.Rounded.Close,
-                            contentDescription = "Close tab",
-                            size = 34.dp,
-                            onClick = { viewModel.closeTab(tab.id) },
+
+                        // Host / URL Footer
+                        Text(
+                            text = hostLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                         )
                     }
                 }
             }
-            item { Spacer(modifier = Modifier.height(20.dp)) }
+            item(span = { GridItemSpan(columns) }) { Spacer(modifier = Modifier.height(20.dp)) }
         }
     }
 }
@@ -1697,39 +1830,207 @@ private fun LibraryOverlayContent(
                 }
 
                 else -> {
+                    if (state.downloads.isNotEmpty()) {
+                        item {
+                            GlassPillBadge(
+                                text = "Clear List",
+                                icon = Icons.Rounded.DeleteSweep,
+                                tint = colors.fireCoral,
+                                onClick = viewModel::clearDownloads,
+                            )
+                        }
+                    }
                     if (state.downloads.isEmpty()) {
-                        item { EmptyLibraryNote("No downloads started in this session.") }
+                        item { EmptyLibraryNote("No downloads saved yet. Files save to ${state.downloadFolderLabel}.") }
                     } else {
                         items(state.downloads, key = { it.id }) { dl ->
-                            GlassSurface(
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(14.dp),
-                                ) {
-                                    Text(
-                                        text = dl.fileName,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        color = colors.textPrimary,
-                                    )
-                                    Text(
-                                        text = dl.url,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
+                            DownloadItemCard(
+                                item = dl,
+                                onOpen = { viewModel.openDownloadedFile(dl) },
+                                onShare = { viewModel.shareDownloadedFile(dl) },
+                                onRemove = { viewModel.removeDownload(dl.id) },
+                            )
                         }
                     }
                 }
             }
             item { Spacer(modifier = Modifier.height(20.dp)) }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DownloadsOverlayContent(
+    state: BrowserUiState,
+    viewModel: BrowserViewModel,
+) {
+    val colors = LocalPrismColors.current
+    Column(modifier = Modifier.fillMaxSize()) {
+        SheetHeader(
+            title = "Downloads (${state.downloads.size})",
+            subtitle = "Save location: ${state.downloadFolderLabel}",
+            trailing = {
+                if (state.downloads.isNotEmpty()) {
+                    GlassIconButton(
+                        icon = Icons.Rounded.DeleteSweep,
+                        contentDescription = "Clear downloads list",
+                        tint = colors.fireCoral,
+                        size = 38.dp,
+                        onClick = viewModel::clearDownloads,
+                    )
+                }
+            },
+            onClose = viewModel::closeSheet,
+        )
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+        ) {
+            GlassPillBadge(
+                text = "Choose Folder",
+                icon = Icons.Rounded.Download,
+                tint = colors.accent,
+                onClick = viewModel::requestChooseDownloadFolder,
+            )
+            GlassPillBadge(
+                text = "Media Extractor",
+                icon = Icons.Rounded.Movie,
+                tint = colors.shieldGreen,
+                onClick = { viewModel.openSheet(ActiveSheet.MEDIA_SNIFFER) },
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp),
+        ) {
+            if (state.downloads.isEmpty()) {
+                item {
+                    EmptyLibraryNote("No downloads yet. Videos, audio & PDFs saved here can be tapped to open or share.")
+                }
+            } else {
+                items(state.downloads, key = { it.id }) { dl ->
+                    DownloadItemCard(
+                        item = dl,
+                        onOpen = { viewModel.openDownloadedFile(dl) },
+                        onShare = { viewModel.shareDownloadedFile(dl) },
+                        onRemove = { viewModel.removeDownload(dl.id) },
+                    )
+                }
+            }
+            item { Spacer(modifier = Modifier.height(20.dp)) }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DownloadItemCard(
+    item: com.prade.prismbrowser.model.DownloadItem,
+    onOpen: () -> Unit,
+    onShare: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val colors = LocalPrismColors.current
+    val lowerName = item.fileName.lowercase()
+    val lowerMime = item.mimeType.lowercase()
+    val (typeIcon, typeColor) = when {
+        lowerMime.startsWith("audio/") || lowerName.endsWith(".m4a") || lowerName.endsWith(".mp3") ->
+            Icons.Rounded.Audiotrack to colors.accentSecondary
+        lowerMime == "application/pdf" || lowerName.endsWith(".pdf") ->
+            Icons.Rounded.PictureAsPdf to colors.fireCoral
+        lowerMime.startsWith("video/") || lowerName.endsWith(".mp4") || lowerName.endsWith(".ts") || lowerName.endsWith(".webm") ->
+            Icons.Rounded.Movie to colors.shieldGreen
+        else -> Icons.Rounded.Download to colors.accent
+    }
+    val sizeLabel = if (item.sizeBytes > 0L) MediaSniffer.formatBytes(item.sizeBytes) else ""
+    val dateLabel = remember(item.timestamp) {
+        java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
+            .format(java.util.Date(item.timestamp))
+    }
+
+    GlassSurface(
+        shape = RoundedCornerShape(18.dp),
+        accentTint = typeColor,
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(typeColor.copy(alpha = 0.18f)),
+                ) {
+                    Icon(
+                        imageVector = typeIcon,
+                        contentDescription = null,
+                        tint = typeColor,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.fileName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = listOfNotNull(
+                            sizeLabel.takeIf { it.isNotBlank() },
+                            dateLabel,
+                        ).joinToString(" • "),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.textSecondary,
+                    )
+                }
+                GlassIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Remove from list",
+                    size = 30.dp,
+                    onClick = onRemove,
+                )
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GlassPillBadge(
+                    text = "Open",
+                    icon = Icons.Rounded.OpenInNew,
+                    tint = typeColor,
+                    onClick = onOpen,
+                )
+                GlassPillBadge(
+                    text = "Share",
+                    icon = Icons.Rounded.Share,
+                    tint = colors.accent,
+                    onClick = onShare,
+                )
+            }
         }
     }
 }
@@ -1798,6 +2099,57 @@ private fun SettingsOverlayContent(
                             },
                             tint = if (selected) colors.accent else colors.textSecondary,
                             onClick = { viewModel.setThemeMode(mode) },
+                        )
+                    }
+                }
+            }
+
+            item {
+                Text(
+                    text = "Color Palette Theme",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textSecondary,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ThemePalette.entries.forEach { palette ->
+                        val selected = settings.themePalette == palette
+                        val swatch = Color(palette.previewHex)
+                        GlassPillBadge(
+                            text = if (selected) "✓ ${palette.label}" else palette.label,
+                            tint = if (selected) swatch else swatch.copy(alpha = 0.72f),
+                            onClick = { viewModel.setThemePalette(palette) },
+                        )
+                    }
+                }
+            }
+
+            item {
+                Text(
+                    text = "Background Wallpaper",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textSecondary,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    GlassPillBadge(
+                        text = if (settings.customWallpaperPath.isNotBlank()) "Change Wallpaper" else "Choose Wallpaper Image",
+                        icon = Icons.Rounded.Add,
+                        tint = colors.accent,
+                        onClick = viewModel::requestChooseWallpaper,
+                    )
+                    if (settings.customWallpaperPath.isNotBlank()) {
+                        GlassPillBadge(
+                            text = "Reset Gradient",
+                            icon = Icons.Rounded.Close,
+                            tint = colors.fireCoral,
+                            onClick = viewModel::clearCustomWallpaper,
                         )
                     }
                 }

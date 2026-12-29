@@ -312,13 +312,14 @@ object VideoExtractorEngine {
                     ?: error("yt-dlp finished without producing a media file.")
 
                 val finalFileName = producedFile.name
+                val fileSizeBytes = producedFile.length()
                 val mimeType = if (option.isAudioOnly || finalFileName.endsWith(".m4a")) {
                     "audio/mp4"
                 } else {
                     "video/mp4"
                 }
 
-                val savedLocation = publishFileToDestination(
+                val published = publishFileToDestinationWithUri(
                     context = context,
                     sourceFile = producedFile,
                     fileName = finalFileName,
@@ -327,9 +328,12 @@ object VideoExtractorEngine {
                 )
 
                 DownloadItem(
-                    fileName = "$finalFileName ($savedLocation)",
+                    fileName = finalFileName,
                     url = pageUrl,
                     systemDownloadId = -1L,
+                    localUri = published.contentUri,
+                    mimeType = mimeType,
+                    sizeBytes = fileSizeBytes,
                 )
             } finally {
                 tmpDir.deleteRecursively()
@@ -465,13 +469,26 @@ object VideoExtractorEngine {
         }
     }
 
+    data class PublishedDestination(
+        val locationLabel: String,
+        val contentUri: String,
+    )
+
     fun publishFileToDestination(
         context: Context,
         sourceFile: File,
         fileName: String,
         mimeType: String,
         customTreeUri: Uri? = null,
-    ): String {
+    ): String = publishFileToDestinationWithUri(context, sourceFile, fileName, mimeType, customTreeUri).locationLabel
+
+    fun publishFileToDestinationWithUri(
+        context: Context,
+        sourceFile: File,
+        fileName: String,
+        mimeType: String,
+        customTreeUri: Uri? = null,
+    ): PublishedDestination {
         if (customTreeUri != null) {
             val docId = DocumentsContract.getTreeDocumentId(customTreeUri)
             val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(customTreeUri, docId)
@@ -485,7 +502,7 @@ object VideoExtractorEngine {
             context.contentResolver.openOutputStream(createdUri)?.use { out ->
                 FileInputStream(sourceFile).use { input -> input.copyTo(out) }
             } ?: error("Could not write to chosen folder")
-            return "Selected Folder"
+            return PublishedDestination("Selected Folder", createdUri.toString())
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -505,7 +522,7 @@ object VideoExtractorEngine {
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
-            return "Downloads/$DOWNLOADS_SUBFOLDER"
+            return PublishedDestination("Downloads/$DOWNLOADS_SUBFOLDER", uri.toString())
         } else {
             @Suppress("DEPRECATION")
             val dir = File(
@@ -517,7 +534,7 @@ object VideoExtractorEngine {
             FileInputStream(sourceFile).use { input ->
                 FileOutputStream(dest).use { out -> input.copyTo(out) }
             }
-            return "Downloads/$DOWNLOADS_SUBFOLDER"
+            return PublishedDestination("Downloads/$DOWNLOADS_SUBFOLDER", Uri.fromFile(dest).toString())
         }
     }
 }

@@ -4,11 +4,13 @@ import android.content.Context
 import com.prade.prismbrowser.model.BookmarkItem
 import com.prade.prismbrowser.model.BrowserSettings
 import com.prade.prismbrowser.model.DohProvider
+import com.prade.prismbrowser.model.DownloadItem
 import com.prade.prismbrowser.model.GlassIntensity
 import com.prade.prismbrowser.model.HistoryItem
 import com.prade.prismbrowser.model.SiteRule
 import com.prade.prismbrowser.model.SpeedDialItem
 import com.prade.prismbrowser.model.ThemeMode
+import com.prade.prismbrowser.model.ThemePalette
 import com.prade.prismbrowser.model.UserscriptItem
 import com.prade.prismbrowser.model.VpnProfile
 import org.json.JSONArray
@@ -26,6 +28,10 @@ class BrowserPreferencesStore(context: Context) {
             themeMode = runCatching {
                 ThemeMode.valueOf(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name)!!)
             }.getOrDefault(ThemeMode.SYSTEM),
+            themePalette = runCatching {
+                ThemePalette.valueOf(prefs.getString(KEY_THEME_PALETTE, ThemePalette.AURORA_OCEAN.name)!!)
+            }.getOrDefault(ThemePalette.AURORA_OCEAN),
+            customWallpaperPath = prefs.getString(KEY_WALLPAPER_PATH, "") ?: "",
             glassIntensity = runCatching {
                 GlassIntensity.valueOf(
                     prefs.getString(KEY_GLASS_INTENSITY, GlassIntensity.BALANCED.name)!!,
@@ -53,6 +59,8 @@ class BrowserPreferencesStore(context: Context) {
     fun saveSettings(settings: BrowserSettings) {
         prefs.edit()
             .putString(KEY_THEME_MODE, settings.themeMode.name)
+            .putString(KEY_THEME_PALETTE, settings.themePalette.name)
+            .putString(KEY_WALLPAPER_PATH, settings.customWallpaperPath)
             .putString(KEY_GLASS_INTENSITY, settings.glassIntensity.name)
             .putString(KEY_SEARCH_ENGINE, settings.searchEngineId)
             .putBoolean(KEY_TRACKER_BLOCKING, settings.adTrackerBlocking)
@@ -285,6 +293,49 @@ class BrowserPreferencesStore(context: Context) {
         prefs.edit().putString(KEY_HISTORY, array.toString()).apply()
     }
 
+    fun loadDownloads(): List<DownloadItem> {
+        val raw = prefs.getString(KEY_DOWNLOADS, null) ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.getJSONObject(i)
+                    add(
+                        DownloadItem(
+                            id = obj.getString("id"),
+                            fileName = obj.getString("fileName"),
+                            url = obj.getString("url"),
+                            timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
+                            systemDownloadId = obj.optLong("systemDownloadId", -1L),
+                            localUri = obj.optString("localUri", ""),
+                            mimeType = obj.optString("mimeType", ""),
+                            sizeBytes = obj.optLong("sizeBytes", 0L),
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveDownloads(downloads: List<DownloadItem>) {
+        val array = JSONArray()
+        downloads.take(MAX_DOWNLOAD_ITEMS).forEach { dl ->
+            array.put(
+                JSONObject().apply {
+                    put("id", dl.id)
+                    put("fileName", dl.fileName)
+                    put("url", dl.url)
+                    put("timestamp", dl.timestamp)
+                    put("systemDownloadId", dl.systemDownloadId)
+                    put("localUri", dl.localUri)
+                    put("mimeType", dl.mimeType)
+                    put("sizeBytes", dl.sizeBytes)
+                },
+            )
+        }
+        prefs.edit().putString(KEY_DOWNLOADS, array.toString()).apply()
+    }
+
     fun loadAllowlistedHosts(): Set<String> =
         prefs.getStringSet(KEY_ALLOWLISTED_HOSTS, emptySet())?.toSet() ?: emptySet()
 
@@ -329,7 +380,10 @@ class BrowserPreferencesStore(context: Context) {
     companion object {
         private const val PREFS_NAME = "prism_browser_prefs"
         private const val MAX_HISTORY_ITEMS = 250
+        private const val MAX_DOWNLOAD_ITEMS = 150
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_THEME_PALETTE = "theme_palette"
+        private const val KEY_WALLPAPER_PATH = "custom_wallpaper_path"
         private const val KEY_GLASS_INTENSITY = "glass_intensity"
         private const val KEY_SEARCH_ENGINE = "search_engine"
         private const val KEY_TRACKER_BLOCKING = "tracker_blocking"
@@ -357,6 +411,7 @@ class BrowserPreferencesStore(context: Context) {
         private const val KEY_TOTAL_PARAMS = "total_params"
         private const val KEY_BOOKMARKS = "bookmarks"
         private const val KEY_HISTORY = "history"
+        private const val KEY_DOWNLOADS = "downloads_list"
         private const val KEY_ALLOWLISTED_HOSTS = "allowlisted_hosts"
     }
 }

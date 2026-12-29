@@ -20,11 +20,15 @@ class ThumbnailStore(context: Context) {
         if (!exists()) mkdirs()
     }
 
-    suspend fun captureAndSave(webView: WebView, url: String): String? {
+    suspend fun captureAndSave(
+        webView: WebView,
+        url: String,
+        forceRefresh: Boolean = false,
+    ): String? {
         if (!url.startsWith("http") || !webView.isAttachedToWindow) return null
         val file = File(dir, "${hashUrl(url)}.jpg")
         // Skip redundant software draw + JPEG encode if we have a recent preview (< 15 min)
-        if (file.exists() && System.currentTimeMillis() - file.lastModified() < 15 * 60_000L) {
+        if (!forceRefresh && file.exists() && System.currentTimeMillis() - file.lastModified() < 15 * 60_000L) {
             return file.absolutePath
         }
         val width = webView.width
@@ -32,7 +36,7 @@ class ThumbnailStore(context: Context) {
         if (width <= 0 || height <= 0) return null
 
         val targetW = 360
-        val targetH = ((targetW.toFloat() / width) * height).toInt().coerceIn(180, 260)
+        val targetH = ((targetW.toFloat() / width) * height).toInt().coerceIn(200, 380)
 
         val bitmap = runCatching {
             Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565).also { bmp ->

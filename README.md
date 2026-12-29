@@ -10,8 +10,9 @@ A modern, native Kotlin & Jetpack Compose web browser targeting **Android Phones
 
 ### 1. Adaptive Mobile & Android TV Glassmorphic UI
 - **Single Adaptive APK**: Supports both handheld devices and Android TV (`LEANBACK_LAUNCHER` + `tv_banner.xml`, optional `touchscreen` and `leanback` hardware features).
-- **Translucent Glass Design**: Animated `AuroraBackdrop` with hardware blur (`Modifier.blur` on Android 12+) and layered specular `GlassSurface` panels.
-- **Themes & Intensity**: **System**, **Light Glass**, and **Dark Glass** themes synced with WebView algorithmic dark mode, plus **Subtle**, **Balanced**, and **Frosted** glass intensity levels.
+- **Translucent Glass Design**: Multi-layer `AuroraBackdrop` gradients (pauses animation during fullscreen web browsing for GPU efficiency) + custom gallery wallpaper support and specular `GlassSurface` panels.
+- **Themes, Palettes & Intensity**: **System**, **Light Glass**, and **Dark Glass** modes paired with 6 color palettes (**Aurora Ocean**, **Sunset Ember**, **Emerald Tide**, **Royal Violet**, **Crimson Dusk**, **Obsidian Mono**) and **Subtle**, **Balanced**, and **Frosted** glass intensity levels.
+- **Edge-to-Edge Fullscreen & Visual Tabs**: Auto-hiding top address bar while scrolling, zero bottom bar on webpages, double-back-to-exit protection, and a **Thumbnail Tab Grid** switcher across workspaces.
 - **TV D-Pad & Virtual Glass Pointer**: Top command rail for 10-foot screens with D-pad focus highlights and a toggleable **Pointer / Scroll** virtual cursor for desktop/non-TV websites.
 
 ### 2. Privacy, Ad Blocking & Fingerprinting Shield
@@ -31,7 +32,7 @@ A modern, native Kotlin & Jetpack Compose web browser targeting **Android Phones
 ### 4. Media Sniffer & `yt-dlp` / `FFmpeg` Downloader
 - **Stream Sniffer (`MediaSniffer`)**: Detects progressive videos/audio, HLS (`.m3u8`), and DASH (`.mpd`) streams during page loads, tagging muxed vs. video-only/audio-only tracks.
 - **Extractor Engine (`VideoExtractorEngine`)**: Wraps `youtubedl-android` (`yt-dlp` + `FFmpeg`) for reliable format extraction and stream muxing, with background auto-updates on launch (`PrismApplication`).
-- **Downloads & Storage (`MediaDownloader`)**: Streams directly in-app (with WebView cookies and optional Tor SOCKS5 routing) and saves to `Downloads/PrismBrowser` or a user-selected Storage Access Framework (SAF) folder.
+- **Downloads & Storage (`MediaDownloader`)**: Streams directly in-app (with WebView cookies and optional Tor SOCKS5 routing) into `Downloads/PrismBrowser` or a user-selected SAF folder, with a persistent **Downloads** manager supporting tap-to-open (`FileProvider`/`MediaStore`) and share actions.
 
 ### 5. Search, Live Answers, Home Feed & Utilities
 - **8 Search Engines + OpenSearch Autocomplete**: `DuckDuckGo`, `Google`, `Bing`, `Brave`, `Startpage`, `Ecosia`, `Yahoo`, and `Wikipedia`.
@@ -40,9 +41,9 @@ A modern, native Kotlin & Jetpack Compose web browser targeting **Android Phones
   - Currency conversion via Frankfurter (e.g., `100 USD to EUR`).
   - Instant matching across bookmarks, browsing history, and speed dials.
 - **Home Dashboard**:
-  - **Live Weather (`WeatherRepository`)**: Current temperature, feels-like, condition, high/low, humidity, and wind via `wttr.in` with Open-Meteo geocoding fallback.
-  - **Live News (`NewsRepository`)**: BBC RSS headlines across **Top Stories**, **Technology**, and **Science**.
-  - **Page Thumbnails (`ThumbnailStore`)**: Captured thumbnails for bookmarks, history, and tabs.
+  - **Live Weather (`WeatherRepository`)**: Uses optional device coarse location (`ACCESS_COARSE_LOCATION`) or manual city override alongside `wttr.in` and Open-Meteo for local forecasts.
+  - **Live News (`NewsRepository`)**: Visual BBC RSS thumbnail cards across **Top Stories**, **Technology**, and **Science**.
+  - **Icon Quick Launches & Thumbnails**: 4-column (`Mobile`) / 8-column (`TV`) icon speed dial and captured page previews (`ThumbnailStore`) for bookmarks, history, and tabs.
 - **Page Tools**: Desktop/Mobile User-Agent toggle, Fullscreen Web Video, and **Print to PDF** (`PrintManager`).
 
 ---

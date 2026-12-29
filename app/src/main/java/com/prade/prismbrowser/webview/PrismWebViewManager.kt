@@ -601,6 +601,7 @@ class PrismWebViewManager(
                     fileName = fileName,
                     url = url,
                     systemDownloadId = downloadId,
+                    mimeType = mimeType.orEmpty(),
                 ),
             )
         }

@@ -8,6 +8,15 @@ enum class ThemeMode(val label: String) {
     DARK("Dark Glass"),
 }
 
+enum class ThemePalette(val label: String, val previewHex: Long, val secondaryHex: Long) {
+    AURORA_OCEAN("Aurora Ocean", 0xFF38BDF8, 0xFFA855F7),
+    SUNSET_EMBER("Sunset Ember", 0xFFFB7185, 0xFFF59E0B),
+    EMERALD_TIDE("Emerald Tide", 0xFF34D399, 0xFF0EA5E9),
+    ROYAL_VIOLET("Royal Violet", 0xFFC084FC, 0xFFF472B6),
+    CRIMSON_DUSK("Crimson Dusk", 0xFFF43F5E, 0xFF6366F1),
+    MONOCHROME("Obsidian Mono", 0xFFCBD5E1, 0xFF64748B),
+}
+
 enum class GlassIntensity(val label: String, val alphaMultiplier: Float, val blurRadiusDp: Float) {
     SUBTLE("Subtle", 0.72f, 12f),
     BALANCED("Balanced", 1.0f, 20f),
@@ -140,6 +149,7 @@ data class NewsArticle(
     val url: String,
     val category: NewsCategory,
     val publishedLabel: String = "",
+    val imageUrl: String = "",
 )
 
 enum class TabWorkspace(val id: String, val label: String) {
@@ -250,6 +260,9 @@ data class DownloadItem(
     val url: String,
     val timestamp: Long = System.currentTimeMillis(),
     val systemDownloadId: Long = -1L,
+    val localUri: String = "",
+    val mimeType: String = "",
+    val sizeBytes: Long = 0L,
 )
 
 data class SpeedDialItem(
@@ -262,6 +275,8 @@ data class SpeedDialItem(
 
 data class BrowserSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themePalette: ThemePalette = ThemePalette.AURORA_OCEAN,
+    val customWallpaperPath: String = "",
     val glassIntensity: GlassIntensity = GlassIntensity.BALANCED,
     val searchEngineId: String = "duckduckgo",
     val adTrackerBlocking: Boolean = true,

@@ -1,6 +1,7 @@
 package com.prade.prismbrowser.ui.components
 
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -73,20 +74,53 @@ import com.prade.prismbrowser.privacy.UrlResolver
 import com.prade.prismbrowser.ui.theme.LocalGlassIntensity
 import com.prade.prismbrowser.ui.theme.LocalPrismColors
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Animated ambient aurora background that gives translucent glass elements rich depth
- * in both Dark Glass and Light Glass themes.
+ * Animated ambient aurora background (or custom wallpaper) that gives translucent
+ * glass elements depth in both Dark Glass and Light Glass themes.
  */
 @Composable
 fun AuroraBackdrop(
     isIncognito: Boolean = false,
     animate: Boolean = true,
+    wallpaperPath: String = "",
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalPrismColors.current
+    val wallpaperBitmap = rememberThumbnailBitmap(
+        path = if (!isIncognito && wallpaperPath.isNotBlank()) wallpaperPath else null,
+    )
+
+    if (wallpaperBitmap != null) {
+        Box(modifier = modifier.fillMaxSize()) {
+            Image(
+                bitmap = wallpaperBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            // Soft theme scrim ensures glass panels and text stay crisp over bright or busy photos
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                colors.backgroundTop.copy(alpha = if (colors.isDark) 0.56f else 0.42f),
+                                colors.backgroundMid.copy(alpha = if (colors.isDark) 0.44f else 0.34f),
+                                colors.backgroundBottom.copy(alpha = if (colors.isDark) 0.64f else 0.50f),
+                            ),
+                        ),
+                    ),
+            )
+        }
+        return
+    }
+
     val drift = if (animate) {
         val infiniteTransition = rememberInfiniteTransition(label = "aurora")
         val animated by infiniteTransition.animateFloat(
@@ -368,6 +402,44 @@ fun GlassPillBadge(
             )
         }
     }
+}
+
+private val remoteImageCache = object : LruCache<String, ImageBitmap>(28) {}
+
+@Composable
+fun rememberRemoteImageBitmap(url: String?): ImageBitmap? {
+    val cached = if (!url.isNullOrBlank()) remoteImageCache.get(url) else null
+    val state by produceState<ImageBitmap?>(initialValue = cached, key1 = url) {
+        if (url.isNullOrBlank() || !url.startsWith("http")) {
+            value = null
+            return@produceState
+        }
+        remoteImageCache.get(url)?.let {
+            value = it
+            return@produceState
+        }
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 5000
+                    readTimeout = 6000
+                    setRequestProperty("User-Agent", "PrismBrowser/1.3")
+                }
+                try {
+                    if (conn.responseCode !in 200..299) return@runCatching null
+                    val bytes = conn.inputStream.use { it.readBytes() }
+                    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    if (decoded != null) {
+                        remoteImageCache.put(url, decoded)
+                    }
+                    decoded
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull()
+        }
+    }
+    return state
 }
 
 @Composable

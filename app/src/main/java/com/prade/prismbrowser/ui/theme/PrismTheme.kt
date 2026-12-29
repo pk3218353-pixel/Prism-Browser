@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.prade.prismbrowser.model.GlassIntensity
 import com.prade.prismbrowser.model.ThemeMode
+import com.prade.prismbrowser.model.ThemePalette
 
 @Immutable
 data class PrismColors(
@@ -40,7 +41,7 @@ data class PrismColors(
     val incognitoTint: Color,
 )
 
-private val DarkPrismColors = PrismColors(
+private val DarkAuroraOcean = PrismColors(
     isDark = true,
     backgroundTop = Color(0xFF060A17),
     backgroundMid = Color(0xFF0C1733),
@@ -63,7 +64,7 @@ private val DarkPrismColors = PrismColors(
     incognitoTint = Color(0xFFA855F7),
 )
 
-private val LightPrismColors = PrismColors(
+private val LightAuroraOcean = PrismColors(
     isDark = false,
     backgroundTop = Color(0xFFE9F1FF),
     backgroundMid = Color(0xFFF6F9FF),
@@ -86,7 +87,154 @@ private val LightPrismColors = PrismColors(
     incognitoTint = Color(0xFF7C3AED),
 )
 
-val LocalPrismColors = staticCompositionLocalOf { DarkPrismColors }
+private fun resolvePrismColors(useDark: Boolean, palette: ThemePalette): PrismColors {
+    val base = if (useDark) DarkAuroraOcean else LightAuroraOcean
+    return when (palette) {
+        ThemePalette.AURORA_OCEAN -> base
+        ThemePalette.SUNSET_EMBER -> if (useDark) {
+            base.copy(
+                backgroundTop = Color(0xFF1A0B18),
+                backgroundMid = Color(0xFF2B1222),
+                backgroundBottom = Color(0xFF1B1024),
+                orbPrimary = Color(0xFFFB7185),
+                orbSecondary = Color(0xFFF59E0B),
+                orbTertiary = Color(0xFFE879F9),
+                glassFill = Color(0xFF241427),
+                glassElevatedFill = Color(0xFF2F1A32),
+                glassBorderEnd = Color(0x38FB7185),
+                accent = Color(0xFFFB7185),
+                accentSecondary = Color(0xFFFBBF24),
+                focusRing = Color(0xFFFDA4AF),
+            )
+        } else {
+            base.copy(
+                backgroundTop = Color(0xFFFFF1EC),
+                backgroundMid = Color(0xFFFFF8F2),
+                backgroundBottom = Color(0xFFFEECE7),
+                orbPrimary = Color(0xFFFB7185),
+                orbSecondary = Color(0xFFFBBF24),
+                orbTertiary = Color(0xFFF472B6),
+                accent = Color(0xFFE11D48),
+                accentSecondary = Color(0xFFD97706),
+                focusRing = Color(0xFFE11D48),
+            )
+        }
+        ThemePalette.EMERALD_TIDE -> if (useDark) {
+            base.copy(
+                backgroundTop = Color(0xFF051815),
+                backgroundMid = Color(0xFF092826),
+                backgroundBottom = Color(0xFF081B2B),
+                orbPrimary = Color(0xFF34D399),
+                orbSecondary = Color(0xFF0EA5E9),
+                orbTertiary = Color(0xFF2DD4BF),
+                glassFill = Color(0xFF0E2524),
+                glassElevatedFill = Color(0xFF14312F),
+                glassBorderEnd = Color(0x3834D399),
+                accent = Color(0xFF34D399),
+                accentSecondary = Color(0xFF38BDF8),
+                focusRing = Color(0xFF6EE7B7),
+            )
+        } else {
+            base.copy(
+                backgroundTop = Color(0xFFE6FCF5),
+                backgroundMid = Color(0xFFF3FDF9),
+                backgroundBottom = Color(0xFFE6F4FA),
+                orbPrimary = Color(0xFF34D399),
+                orbSecondary = Color(0xFF38BDF8),
+                orbTertiary = Color(0xFF5EEAD4),
+                accent = Color(0xFF059669),
+                accentSecondary = Color(0xFF0284C7),
+                focusRing = Color(0xFF059669),
+            )
+        }
+        ThemePalette.ROYAL_VIOLET -> if (useDark) {
+            base.copy(
+                backgroundTop = Color(0xFF100720),
+                backgroundMid = Color(0xFF1E0F3A),
+                backgroundBottom = Color(0xFF170B2B),
+                orbPrimary = Color(0xFFC084FC),
+                orbSecondary = Color(0xFFF472B6),
+                orbTertiary = Color(0xFF818CF8),
+                glassFill = Color(0xFF1D1236),
+                glassElevatedFill = Color(0xFF261845),
+                glassBorderEnd = Color(0x38C084FC),
+                accent = Color(0xFFC084FC),
+                accentSecondary = Color(0xFFF472B6),
+                focusRing = Color(0xFFD8B4FE),
+            )
+        } else {
+            base.copy(
+                backgroundTop = Color(0xFFF4ECFF),
+                backgroundMid = Color(0xFFFAF6FF),
+                backgroundBottom = Color(0xFFFCEEFF),
+                orbPrimary = Color(0xFFC084FC),
+                orbSecondary = Color(0xFFF472B6),
+                orbTertiary = Color(0xFFA5B4FC),
+                accent = Color(0xFF7C3AED),
+                accentSecondary = Color(0xFFDB2777),
+                focusRing = Color(0xFF7C3AED),
+            )
+        }
+        ThemePalette.CRIMSON_DUSK -> if (useDark) {
+            base.copy(
+                backgroundTop = Color(0xFF170712),
+                backgroundMid = Color(0xFF270E21),
+                backgroundBottom = Color(0xFF12102B),
+                orbPrimary = Color(0xFFF43F5E),
+                orbSecondary = Color(0xFF6366F1),
+                orbTertiary = Color(0xFFFB7185),
+                glassFill = Color(0xFF241122),
+                glassElevatedFill = Color(0xFF30162E),
+                glassBorderEnd = Color(0x38F43F5E),
+                accent = Color(0xFFFB7185),
+                accentSecondary = Color(0xFF818CF8),
+                focusRing = Color(0xFFFDA4AF),
+            )
+        } else {
+            base.copy(
+                backgroundTop = Color(0xFFFFEDF1),
+                backgroundMid = Color(0xFFFFF6F8),
+                backgroundBottom = Color(0xFFEEF0FF),
+                orbPrimary = Color(0xFFFB7185),
+                orbSecondary = Color(0xFF818CF8),
+                orbTertiary = Color(0xFFF472B6),
+                accent = Color(0xFFE11D48),
+                accentSecondary = Color(0xFF4F46E5),
+                focusRing = Color(0xFFE11D48),
+            )
+        }
+        ThemePalette.MONOCHROME -> if (useDark) {
+            base.copy(
+                backgroundTop = Color(0xFF0A0B0E),
+                backgroundMid = Color(0xFF13161C),
+                backgroundBottom = Color(0xFF0E1015),
+                orbPrimary = Color(0xFF64748B),
+                orbSecondary = Color(0xFF475569),
+                orbTertiary = Color(0xFF94A3B8),
+                glassFill = Color(0xFF171A21),
+                glassElevatedFill = Color(0xFF20252E),
+                glassBorderEnd = Color(0x33CBD5E1),
+                accent = Color(0xFFE2E8F0),
+                accentSecondary = Color(0xFF94A3B8),
+                focusRing = Color(0xFFF8FAFC),
+            )
+        } else {
+            base.copy(
+                backgroundTop = Color(0xFFF1F5F9),
+                backgroundMid = Color(0xFFF8FAFC),
+                backgroundBottom = Color(0xFFE2E8F0),
+                orbPrimary = Color(0xFF94A3B8),
+                orbSecondary = Color(0xFFCBD5E1),
+                orbTertiary = Color(0xFF64748B),
+                accent = Color(0xFF1E293B),
+                accentSecondary = Color(0xFF475569),
+                focusRing = Color(0xFF0F172A),
+            )
+        }
+    }
+}
+
+val LocalPrismColors = staticCompositionLocalOf { DarkAuroraOcean }
 val LocalGlassIntensity = staticCompositionLocalOf { GlassIntensity.BALANCED }
 
 private val PrismTypography = Typography(
@@ -121,6 +269,7 @@ private val PrismTypography = Typography(
 @Composable
 fun PrismBrowserTheme(
     themeMode: ThemeMode,
+    themePalette: ThemePalette = ThemePalette.AURORA_OCEAN,
     glassIntensity: GlassIntensity,
     content: @Composable () -> Unit,
 ) {
@@ -131,7 +280,7 @@ fun PrismBrowserTheme(
         ThemeMode.LIGHT -> false
     }
 
-    val prismColors = if (useDark) DarkPrismColors else LightPrismColors
+    val prismColors = resolvePrismColors(useDark = useDark, palette = themePalette)
     val materialScheme = if (useDark) {
         darkColorScheme(
             primary = prismColors.accent,

@@ -57,6 +57,7 @@ object NewsRepository {
         var title = ""
         var link = ""
         var pubDate = ""
+        var imageUrl = ""
         var currentTag = ""
 
         var eventType = parser.eventType
@@ -69,6 +70,17 @@ object NewsRepository {
                         title = ""
                         link = ""
                         pubDate = ""
+                        imageUrl = ""
+                    } else if (inItem && imageUrl.isEmpty() &&
+                        (currentTag == "media:thumbnail" ||
+                            currentTag == "thumbnail" ||
+                            currentTag == "media:content" ||
+                            currentTag == "enclosure")
+                    ) {
+                        val candidate = parser.getAttributeValue(null, "url").orEmpty().trim()
+                        if (candidate.startsWith("http")) {
+                            imageUrl = candidate
+                        }
                     }
                 }
 
@@ -95,6 +107,7 @@ object NewsRepository {
                                 url = link.trim(),
                                 category = category,
                                 publishedLabel = pubDate.take(16).trim(),
+                                imageUrl = imageUrl,
                             )
                         }
                         inItem = false

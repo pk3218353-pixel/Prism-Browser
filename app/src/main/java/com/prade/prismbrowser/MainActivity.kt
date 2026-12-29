@@ -38,6 +38,18 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { _ -> }
 
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        viewModel.onLocationPermissionResult(granted)
+    }
+
+    private val chooseWallpaperLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri ->
+        viewModel.onWallpaperPicked(uri)
+    }
+
     private val saveAsLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("*/*"),
     ) { uri ->
@@ -109,6 +121,18 @@ class MainActivity : ComponentActivity() {
                             requestMissingRuntimePermissions()
                         }
 
+                        BrowserEvent.RequestLocationPermission -> {
+                            val hasPerm = ContextCompat.checkSelfPermission(
+                                this@MainActivity,
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (hasPerm) {
+                                viewModel.onLocationPermissionResult(true)
+                            } else {
+                                locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                            }
+                        }
+
                         is BrowserEvent.RequestSaveAs -> {
                             pendingSaveAsMedia = event.media
                             saveAsLauncher.launch(event.suggestedName)
@@ -117,12 +141,17 @@ class MainActivity : ComponentActivity() {
                         BrowserEvent.RequestChooseDownloadFolder -> {
                             chooseFolderLauncher.launch(null)
                         }
+
+                        BrowserEvent.RequestChooseWallpaper -> {
+                            chooseWallpaperLauncher.launch("image/*")
+                        }
                     }
                 }
             }
 
             PrismBrowserTheme(
                 themeMode = state.settings.themeMode,
+                themePalette = state.settings.themePalette,
                 glassIntensity = state.settings.glassIntensity,
             ) {
                 BrowserRootScreen(

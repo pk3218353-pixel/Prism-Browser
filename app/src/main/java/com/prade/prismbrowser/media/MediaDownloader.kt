@@ -99,28 +99,32 @@ object MediaDownloader {
                     error("Downloaded file was empty")
                 }
 
-                val savedLocation = if (destinationUri != null) {
+                val fileSizeBytes = tmpFile.length()
+                val mime = item.contentType.ifBlank {
+                    if (item.kind == MediaKind.AUDIO) "audio/mp4" else "video/mp4"
+                }
+                val savedUri = if (destinationUri != null) {
                     context.contentResolver.openOutputStream(destinationUri)?.use { out ->
                         tmpFile.inputStream().use { input -> input.copyTo(out) }
                     } ?: error("Could not write to chosen file")
-                    "Selected File"
+                    destinationUri.toString()
                 } else {
-                    val mime = item.contentType.ifBlank {
-                        if (item.kind == MediaKind.AUDIO) "audio/mp4" else "video/mp4"
-                    }
-                    VideoExtractorEngine.publishFileToDestination(
+                    VideoExtractorEngine.publishFileToDestinationWithUri(
                         context = context,
                         sourceFile = tmpFile,
                         fileName = fileName,
                         mimeType = mime,
                         customTreeUri = customTreeUri,
-                    )
+                    ).contentUri
                 }
 
                 DownloadItem(
-                    fileName = "$fileName ($savedLocation)",
+                    fileName = fileName,
                     url = item.downloadUrl,
                     systemDownloadId = -1L,
+                    localUri = savedUri,
+                    mimeType = mime,
+                    sizeBytes = fileSizeBytes,
                 )
             } finally {
                 tmpFile.delete()
@@ -200,7 +204,8 @@ object MediaDownloader {
                 if (!tmpFile.exists() || tmpFile.length() == 0L) {
                     error("HLS download produced empty file")
                 }
-                val savedLocation = VideoExtractorEngine.publishFileToDestination(
+                val fileSizeBytes = tmpFile.length()
+                val published = VideoExtractorEngine.publishFileToDestinationWithUri(
                     context = context,
                     sourceFile = tmpFile,
                     fileName = fileName,
@@ -208,9 +213,12 @@ object MediaDownloader {
                     customTreeUri = customTreeUri,
                 )
                 DownloadItem(
-                    fileName = "$fileName ($savedLocation)",
+                    fileName = fileName,
                     url = item.downloadUrl,
                     systemDownloadId = -1L,
+                    localUri = published.contentUri,
+                    mimeType = "video/mp2t",
+                    sizeBytes = fileSizeBytes,
                 )
             } finally {
                 tmpFile.delete()
