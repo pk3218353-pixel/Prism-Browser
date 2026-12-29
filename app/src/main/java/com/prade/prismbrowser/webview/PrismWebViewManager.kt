@@ -39,8 +39,11 @@ import com.prade.prismbrowser.privacy.UrlResolver
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class PrismWebViewManager(
     private val context: Context,
@@ -91,6 +94,9 @@ class PrismWebViewManager(
 
     private val _scrollEvents = MutableSharedFlow<WebScrollEvent>(extraBufferCapacity = 32)
     val scrollEvents: SharedFlow<WebScrollEvent> = _scrollEvents.asSharedFlow()
+
+    private val _findMatchState = MutableStateFlow(0 to 0)
+    val findMatchState: StateFlow<Pair<Int, Int>> = _findMatchState.asStateFlow()
 
     private val webViews = ConcurrentHashMap<String, WebView>()
     private val currentPageUrlByTab = ConcurrentHashMap<String, String>()
@@ -223,6 +229,26 @@ class PrismWebViewManager(
         webView.scrollBy(dx, dy)
     }
 
+    fun findInPage(tabId: String, query: String) {
+        val webView = webViews[tabId] ?: return
+        if (query.isBlank()) {
+            webView.clearMatches()
+            _findMatchState.value = 0 to 0
+        } else {
+            webView.findAllAsync(query)
+        }
+    }
+
+    fun findNextInPage(tabId: String, forward: Boolean) {
+        val webView = webViews[tabId] ?: return
+        webView.findNext(forward)
+    }
+
+    fun clearFindInPage(tabId: String) {
+        _findMatchState.value = 0 to 0
+        webViews[tabId]?.clearMatches()
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun createConfiguredWebView(
         tabId: String,
@@ -264,6 +290,11 @@ class PrismWebViewManager(
                 if (dy != 0) {
                     _scrollEvents.tryEmit(WebScrollEvent(tabId = tabId, scrollY = scrollY, deltaY = dy))
                 }
+            }
+
+            setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
+                val current = if (numberOfMatches > 0) activeMatchOrdinal + 1 else 0
+                _findMatchState.value = current to numberOfMatches
             }
 
             setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->

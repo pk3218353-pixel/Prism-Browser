@@ -2,7 +2,7 @@
 
 A modern, native Kotlin & Jetpack Compose web browser targeting **Android Phones** and **Android TV** in a single adaptive APK. Built with a translucent glassmorphic UI, DuckDuckGo/Cromite/Fulguris-inspired privacy protections, a 3-mode embedded VPN & Tor suite, and an in-app media sniffer + `yt-dlp`/`FFmpeg` downloader.
 
-> **Current Version:** `1.3.1` (`versionCode = 6`) · **Min SDK:** Android 8.0 (`26`) · **Target/Compile SDK:** Android 15 (`35`) · **ABIs:** `arm64-v8a`, `armeabi-v7a`, `x86_64`
+> **Current Version:** `1.4.0` (`versionCode = 7`) · **License:** GPL-3.0 · **Min SDK:** Android 8.0 (`26`) · **Target/Compile SDK:** Android 15 (`35`) · **ABIs:** `arm64-v8a`, `armeabi-v7a`, `x86_64`, `universal`
 
 ---
 
@@ -32,7 +32,7 @@ A modern, native Kotlin & Jetpack Compose web browser targeting **Android Phones
 ### 4. Media Sniffer & `yt-dlp` / `FFmpeg` Downloader
 - **Stream Sniffer (`MediaSniffer`)**: Detects progressive videos/audio, HLS (`.m3u8`), and DASH (`.mpd`) streams during page loads, tagging muxed vs. video-only/audio-only tracks.
 - **Extractor Engine (`VideoExtractorEngine`)**: Wraps `youtubedl-android` (`yt-dlp` + `FFmpeg`) for reliable format extraction and stream muxing, with background auto-updates on launch (`PrismApplication`).
-- **Downloads & Storage (`MediaDownloader`)**: Streams directly in-app (with WebView cookies and optional Tor SOCKS5 routing) into `Downloads/PrismBrowser` or a user-selected SAF folder, with a persistent **Downloads** manager supporting tap-to-open (`FileProvider`/`MediaStore`) and share actions.
+- **Downloads & Storage (`PrismDownloadService` + `MediaDownloader`)**: Runs downloads inside an Android Foreground Service with live notification progress and **Cancel** (`YoutubeDL.destroyProcessById`), saving into `Downloads/PrismBrowser` or a user-selected SAF folder with a persistent **Downloads** manager supporting tap-to-open and share.
 
 ### 5. Search, Live Answers, Home Feed & Utilities
 - **8 Search Engines + OpenSearch Autocomplete**: `DuckDuckGo`, `Google`, `Bing`, `Brave`, `Startpage`, `Ecosia`, `Yahoo`, and `Wikipedia`.
@@ -43,8 +43,8 @@ A modern, native Kotlin & Jetpack Compose web browser targeting **Android Phones
 - **Home Dashboard**:
   - **Live Weather (`WeatherRepository`)**: Uses optional device coarse location (`ACCESS_COARSE_LOCATION`) or manual city override alongside `wttr.in` and Open-Meteo for local forecasts.
   - **Live News (`NewsRepository`)**: Visual BBC RSS thumbnail cards across **Top Stories**, **Technology**, and **Science**.
-  - **Icon Quick Launches & Thumbnails**: 4-column (`Mobile`) / 8-column (`TV`) icon speed dial and captured page previews (`ThumbnailStore`) for bookmarks, history, and tabs.
-- **Page Tools**: Desktop/Mobile User-Agent toggle, Fullscreen Web Video, and **Print to PDF** (`PrintManager`).
+  - **Custom Quick Launch & Thumbnails**: Customizable 4-column (`Mobile`) / 8-column (`TV`) icon speed dial (add/edit/remove pins) and captured page previews (`ThumbnailStore`) for bookmarks, history, and tabs.
+- **Page Tools**: **Find in Page** (match counter + next/prev), Desktop/Mobile User-Agent toggle, Fullscreen Web Video, and **Print to PDF** (`PrintManager`).
 
 ---
 
@@ -123,4 +123,4 @@ The script configures `wg0`, enables IPv4 forwarding/NAT masquerade, and prints 
 - Built with concepts inspired by **DuckDuckGo Android**, **Cromite**, **Fulguris**, and **Tor Browser**.
 - Embeds [`tor-android`](https://github.com/guardianproject/tor-android), [`wireguard-android`](https://git.zx2c4.com/wireguard-android/), and [`youtubedl-android`](https://github.com/yausername/youtubedl-android) (with `FFmpeg`).
 - Free public endpoints used by optional dashboard/omnibox features: [GeoJS](https://www.geojs.io/), [wttr.in](https://wttr.in/), [Open-Meteo](https://open-meteo.com/), [BBC RSS](https://www.bbc.co.uk/news), [Free Dictionary API](https://dictionaryapi.dev/), and [Frankfurter](https://www.frankfurter.app/).
-- **License**: Add your chosen `LICENSE` file before distributing binaries (note that bundled `FFmpeg` / `tor-android` components carry their respective open-source license obligations such as GPLv3/LGPL/BSD).
+- **License**: Licensed under the [GNU General Public License v3.0](LICENSE) (aligns cleanly with bundled `FFmpeg` / `youtubedl-android` / `tor-android` components).

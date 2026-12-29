@@ -44,6 +44,8 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFireDepartment
@@ -53,7 +55,9 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Smartphone
@@ -83,6 +87,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.prade.prismbrowser.model.ThemeMode
 import com.prade.prismbrowser.model.VpnConnectionState
 import com.prade.prismbrowser.privacy.UrlResolver
@@ -199,11 +204,15 @@ private fun MobileBrowserShell(
     var topBarVisible by remember(activeTab.id) { mutableStateOf(true) }
     var isEditingAddress by remember(activeTab.id) { mutableStateOf(false) }
     var showQuickActions by remember(activeTab.id, activeTab.url) { mutableStateOf(false) }
+    var showFindBar by remember(activeTab.id, activeTab.url) { mutableStateOf(false) }
+    val findMatchState by viewModel.webViewManager.findMatchState.collectAsStateWithLifecycle()
 
     // Reveal top bar when returning Home or loading a new page; auto-hide on downward scroll
     LaunchedEffect(activeTab.isHome, activeTab.url) {
         topBarVisible = true
         showQuickActions = false
+        showFindBar = false
+        viewModel.clearFindInPage()
     }
 
     LaunchedEffect(activeTab.id) {
@@ -241,6 +250,9 @@ private fun MobileBrowserShell(
                 onRefreshWeather = viewModel::refreshWeather,
                 onRequestWeatherLocation = viewModel::requestWeatherLocationPermission,
                 onSetWeatherCity = viewModel::setWeatherCityOverride,
+                onAddSpeedDial = viewModel::addSpeedDial,
+                onUpdateSpeedDial = viewModel::updateSpeedDial,
+                onRemoveSpeedDial = viewModel::removeSpeedDial,
                 onSelectNewsCategory = viewModel::refreshNews,
                 onOpenPrivacyDashboard = { viewModel.openSheet(ActiveSheet.PRIVACY_DASHBOARD) },
                 onOpenVpn = { viewModel.openSheet(ActiveSheet.VPN) },
@@ -389,7 +401,27 @@ private fun MobileBrowserShell(
                             state = state,
                             viewModel = viewModel,
                             activity = activity,
+                            onOpenFindInPage = {
+                                showFindBar = true
+                                showQuickActions = false
+                            },
                             onDismiss = { showQuickActions = false },
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+
+                    if (showFindBar) {
+                        FindInPageGlassBar(
+                            matchState = findMatchState,
+                            onQueryChange = viewModel::findInPage,
+                            onPrev = { viewModel.findNextInPage(forward = false) },
+                            onNext = { viewModel.findNextInPage(forward = true) },
+                            onClose = {
+                                showFindBar = false
+                                viewModel.clearFindInPage()
+                            },
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -582,6 +614,7 @@ private fun MobileQuickActionsMenu(
     state: BrowserUiState,
     viewModel: BrowserViewModel,
     activity: Activity?,
+    onOpenFindInPage: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -692,6 +725,21 @@ private fun MobileQuickActionsMenu(
                 },
             )
             GlassPillBadge(
+                text = "Find in Page",
+                icon = Icons.Rounded.Search,
+                tint = colors.accent,
+                onClick = onOpenFindInPage,
+            )
+            GlassPillBadge(
+                text = "Pin to Home",
+                icon = Icons.Rounded.PushPin,
+                tint = colors.shieldGreen,
+                onClick = {
+                    viewModel.pinCurrentPageToQuickLaunch()
+                    onDismiss()
+                },
+            )
+            GlassPillBadge(
                 text = "Library",
                 icon = Icons.Rounded.Bookmark,
                 tint = colors.textPrimary,
@@ -717,6 +765,91 @@ private fun MobileQuickActionsMenu(
                     viewModel.openSheet(ActiveSheet.SETTINGS)
                     onDismiss()
                 },
+            )
+        }
+    }
+}
+
+@Composable
+private fun FindInPageGlassBar(
+    matchState: Pair<Int, Int>,
+    onQueryChange: (String) -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalPrismColors.current
+    var findQuery by remember { mutableStateOf("") }
+    val (currentIdx, totalCount) = matchState
+
+    GlassSurface(
+        elevated = true,
+        shape = RoundedCornerShape(18.dp),
+        accentTint = colors.accent,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = colors.accent,
+                modifier = Modifier.size(18.dp),
+            )
+            Box(modifier = Modifier.weight(1f)) {
+                if (findQuery.isEmpty()) {
+                    Text(
+                        text = "Find in page…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary,
+                    )
+                }
+                BasicTextField(
+                    value = findQuery,
+                    onValueChange = {
+                        findQuery = it
+                        onQueryChange(it)
+                    },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+                    cursorBrush = SolidColor(colors.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onNext() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (findQuery.isNotEmpty()) {
+                Text(
+                    text = "$currentIdx/$totalCount",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (totalCount > 0) colors.shieldGreen else colors.fireCoral,
+                )
+            }
+            GlassIconButton(
+                icon = Icons.Rounded.KeyboardArrowUp,
+                contentDescription = "Previous match",
+                enabled = totalCount > 0,
+                size = 28.dp,
+                onClick = onPrev,
+            )
+            GlassIconButton(
+                icon = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = "Next match",
+                enabled = totalCount > 0,
+                size = 28.dp,
+                onClick = onNext,
+            )
+            GlassIconButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = "Close find bar",
+                size = 28.dp,
+                onClick = onClose,
             )
         }
     }
@@ -977,6 +1110,9 @@ private fun TvBrowserShell(
                         onRefreshWeather = viewModel::refreshWeather,
                         onRequestWeatherLocation = viewModel::requestWeatherLocationPermission,
                         onSetWeatherCity = viewModel::setWeatherCityOverride,
+                        onAddSpeedDial = viewModel::addSpeedDial,
+                        onUpdateSpeedDial = viewModel::updateSpeedDial,
+                        onRemoveSpeedDial = viewModel::removeSpeedDial,
                         onSelectNewsCategory = viewModel::refreshNews,
                         onOpenPrivacyDashboard = { viewModel.openSheet(ActiveSheet.PRIVACY_DASHBOARD) },
                         onOpenVpn = { viewModel.openSheet(ActiveSheet.VPN) },

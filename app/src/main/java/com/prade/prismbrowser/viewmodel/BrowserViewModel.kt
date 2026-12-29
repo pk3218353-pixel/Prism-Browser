@@ -26,6 +26,7 @@ import com.prade.prismbrowser.data.ThumbnailStore
 import com.prade.prismbrowser.data.WeatherRepository
 import com.prade.prismbrowser.media.MediaDownloader
 import com.prade.prismbrowser.media.MediaSniffer
+import com.prade.prismbrowser.media.PrismDownloadService
 import com.prade.prismbrowser.media.VideoExtractorEngine
 import com.prade.prismbrowser.model.BlockedTracker
 import com.prade.prismbrowser.model.BookmarkItem
@@ -203,7 +204,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             bookmarks = store.loadBookmarks(),
             history = store.loadHistory(),
             downloads = store.loadDownloads(),
-            speedDials = store.defaultSpeedDials(),
+            speedDials = store.loadSpeedDials(),
             allowlistedHosts = store.loadAllowlistedHosts(),
             siteRules = store.loadSiteRules(),
             userscripts = store.loadUserscripts(),
@@ -399,6 +400,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         observeLocalDohVpn()
         observeTorVpn()
+        observeBackgroundDownloads()
         wgManager.setStateListener { connState ->
             _uiState.update { state ->
                 if (state.vpnStatus.mode == VpnMode.WIREGUARD || connState == VpnConnectionState.CONNECTED) {
@@ -410,6 +412,53 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     )
                 } else {
                     state
+                }
+            }
+        }
+    }
+
+    private fun observeBackgroundDownloads() {
+        viewModelScope.launch {
+            PrismDownloadService.runtimeState.collect { rt ->
+                _uiState.update { state ->
+                    state.copy(
+                        extractorDownloadProgress = rt.extractorProgress,
+                        downloadingMediaIds = rt.mediaProgress.keys,
+                        downloadingMediaProgress = rt.mediaProgress,
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            PrismDownloadService.events.collect { evt ->
+                when (evt) {
+                    is PrismDownloadService.DownloadEvent.ExtractorSucceeded -> {
+                        recordDownloadItem(evt.item, "Saved: ${evt.item.fileName}")
+                        _uiState.update { it.copy(extractorError = null) }
+                    }
+
+                    is PrismDownloadService.DownloadEvent.ExtractorFailed -> {
+                        _uiState.update {
+                            it.copy(
+                                extractorError = if (evt.cancelled) null else evt.error,
+                                statusBanner = if (evt.cancelled) "Download cancelled" else "Download failed — see details in Media Sniffer",
+                            )
+                        }
+                    }
+
+                    is PrismDownloadService.DownloadEvent.MediaSucceeded -> {
+                        recordDownloadItem(evt.item, "Saved ${evt.item.fileName}")
+                        _uiState.update { it.copy(mediaDownloadError = null) }
+                    }
+
+                    is PrismDownloadService.DownloadEvent.MediaFailed -> {
+                        _uiState.update {
+                            it.copy(
+                                mediaDownloadError = if (evt.cancelled) null else evt.error,
+                                statusBanner = if (evt.cancelled) "Download cancelled" else evt.error,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -846,82 +895,32 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val extracted = _uiState.value.extractedMedia ?: return
         val active = _uiState.value.activeTab
         val ua = webViewManager.getUserAgent(active.id, active.isDesktopMode)
+        val socksPort = _uiState.value.vpnStatus.let {
+            if (it.mode == VpnMode.TOR_ONION && it.torSocksPort > 0) it.torSocksPort else null
+        }
         val customTreeUri = _uiState.value.downloadFolderUri.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
 
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    extractorDownloadProgress = 0.02f,
-                    extractorError = null,
-                    statusBanner = "Downloading ${option.label} to ${_uiState.value.downloadFolderLabel}…",
-                )
-            }
-            var result = VideoExtractorEngine.downloadAndMux(
-                context = getApplication(),
-                pageUrl = extracted.pageUrl,
-                title = extracted.title,
-                option = option,
-                userAgent = ua,
-                customTreeUri = customTreeUri,
-                onProgress = { pct ->
-                    _uiState.update { it.copy(extractorDownloadProgress = pct) }
-                },
+        _uiState.update {
+            it.copy(
+                extractorDownloadProgress = 0.02f,
+                extractorError = null,
+                statusBanner = "Downloading ${option.label} in background…",
             )
-
-            // Fallback: if yt-dlp execute failed and a direct progressive URL was extracted, stream it directly
-            if (result.isFailure && !option.directUrl.isNullOrBlank()) {
-                val fallbackItem = com.prade.prismbrowser.model.DetectedMedia(
-                    dedupKey = option.directUrl,
-                    url = option.directUrl,
-                    downloadUrl = option.directUrl,
-                    kind = if (option.isAudioOnly) MediaKind.AUDIO else com.prade.prismbrowser.model.MediaKind.VIDEO,
-                    formatLabel = option.extension.uppercase(),
-                    extension = option.extension,
-                    sizeBytes = option.fileSizeBytes,
-                    title = extracted.title,
-                    pageUrl = extracted.pageUrl,
-                )
-                val socksPort = _uiState.value.vpnStatus.let {
-                    if (it.mode == VpnMode.TOR_ONION && it.torSocksPort > 0) it.torSocksPort else null
-                }
-                val directTry = MediaDownloader.downloadDirectStream(
-                    context = getApplication(),
-                    item = fallbackItem,
-                    userAgent = ua,
-                    socksProxyPort = socksPort,
-                    customTreeUri = customTreeUri,
-                    onProgress = { pct ->
-                        _uiState.update { it.copy(extractorDownloadProgress = pct) }
-                    },
-                )
-                if (directTry.isSuccess) {
-                    result = directTry
-                }
-            }
-
-            _uiState.update { state ->
-                result.fold(
-                    onSuccess = { dl ->
-                        val next = (listOf(dl) + state.downloads).take(150)
-                        store.saveDownloads(next)
-                        state.copy(
-                            extractorDownloadProgress = null,
-                            extractorError = null,
-                            downloads = next,
-                            statusBanner = "Saved: ${dl.fileName}",
-                        )
-                    },
-                    onFailure = { err ->
-                        val msg = err.message ?: "yt-dlp execution failed"
-                        state.copy(
-                            extractorDownloadProgress = null,
-                            extractorError = msg,
-                            statusBanner = "Download failed — see details in Media Sniffer",
-                        )
-                    },
-                )
-            }
         }
+        PrismDownloadService.startExtractorDownload(
+            context = getApplication(),
+            pageUrl = extracted.pageUrl,
+            title = extracted.title,
+            option = option,
+            userAgent = ua,
+            socksPort = socksPort,
+            customTreeUri = customTreeUri,
+        )
+    }
+
+    fun cancelExtractorDownload() {
+        PrismDownloadService.cancelExtractorDownload()
+        showStatus("Cancelling download…")
     }
 
     fun updateVideoExtractor() {
@@ -1411,111 +1410,104 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         val customTreeUri = _uiState.value.downloadFolderUri.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
 
-        if (media.kind == MediaKind.HLS) {
-            viewModelScope.launch {
-                _uiState.update {
-                    it.copy(
-                        downloadingMediaIds = it.downloadingMediaIds + media.id,
-                        downloadingMediaProgress = it.downloadingMediaProgress + (media.id to 0.02f),
-                        mediaDownloadError = null,
-                    )
-                }
-                val labelInfo = variantLabel.ifBlank { media.quality }.let { if (it.isNotBlank()) " ($it)" else "" }
-                showStatus("Downloading HLS stream$labelInfo…")
-                val result = MediaDownloader.downloadHlsStream(
-                    context = getApplication(),
-                    item = media,
-                    userAgent = ua,
-                    socksProxyPort = socksPort,
-                    customTreeUri = customTreeUri,
-                    overridePlaylistUrl = overridePlaylistUrl,
-                    variantLabel = variantLabel,
-                    onProgress = { pct ->
-                        _uiState.update {
-                            it.copy(downloadingMediaProgress = it.downloadingMediaProgress + (media.id to pct))
-                        }
-                    },
+        if (media.kind == MediaKind.HLS || media.kind == MediaKind.VIDEO || media.kind == MediaKind.AUDIO) {
+            val labelInfo = variantLabel.ifBlank { media.quality }.let { if (it.isNotBlank()) " ($it)" else "" }
+            _uiState.update {
+                it.copy(
+                    downloadingMediaIds = it.downloadingMediaIds + media.id,
+                    downloadingMediaProgress = it.downloadingMediaProgress + (media.id to 0.02f),
+                    mediaDownloadError = null,
                 )
-                _uiState.update { state ->
-                    val nextSet = state.downloadingMediaIds - media.id
-                    val nextProg = state.downloadingMediaProgress - media.id
-                    result.fold(
-                        onSuccess = { dl ->
-                            val nextDownloads = (listOf(dl) + state.downloads).take(150)
-                            store.saveDownloads(nextDownloads)
-                            state.copy(
-                                downloadingMediaIds = nextSet,
-                                downloadingMediaProgress = nextProg,
-                                mediaDownloadError = null,
-                                downloads = nextDownloads,
-                                statusBanner = "Saved ${dl.fileName}",
-                            )
-                        },
-                        onFailure = { err ->
-                            val msg = err.message ?: "Could not download HLS stream"
-                            state.copy(
-                                downloadingMediaIds = nextSet,
-                                downloadingMediaProgress = nextProg,
-                                mediaDownloadError = msg,
-                                statusBanner = msg,
-                            )
-                        },
-                    )
-                }
             }
-        } else if (media.kind == MediaKind.VIDEO || media.kind == MediaKind.AUDIO) {
-            viewModelScope.launch {
-                _uiState.update {
-                    it.copy(
-                        downloadingMediaIds = it.downloadingMediaIds + media.id,
-                        downloadingMediaProgress = it.downloadingMediaProgress + (media.id to 0.02f),
-                        mediaDownloadError = null,
-                    )
-                }
-                showStatus("Downloading ${media.formatLabel}…")
-                val result = MediaDownloader.downloadDirectStream(
-                    context = getApplication(),
-                    item = media,
-                    userAgent = ua,
-                    socksProxyPort = socksPort,
-                    destinationUri = destinationUri,
-                    customTreeUri = customTreeUri,
-                    onProgress = { pct ->
-                        _uiState.update {
-                            it.copy(downloadingMediaProgress = it.downloadingMediaProgress + (media.id to pct))
-                        }
-                    },
-                )
-                _uiState.update { state ->
-                    val nextSet = state.downloadingMediaIds - media.id
-                    val nextProg = state.downloadingMediaProgress - media.id
-                    result.fold(
-                        onSuccess = { dl ->
-                            val nextDownloads = (listOf(dl) + state.downloads).take(150)
-                            store.saveDownloads(nextDownloads)
-                            state.copy(
-                                downloadingMediaIds = nextSet,
-                                downloadingMediaProgress = nextProg,
-                                mediaDownloadError = null,
-                                downloads = nextDownloads,
-                                statusBanner = "Saved ${dl.fileName}",
-                            )
-                        },
-                        onFailure = { err ->
-                            val msg = err.message ?: "Download failed"
-                            state.copy(
-                                downloadingMediaIds = nextSet,
-                                downloadingMediaProgress = nextProg,
-                                mediaDownloadError = msg,
-                                statusBanner = "Download failed: $msg",
-                            )
-                        },
-                    )
-                }
-            }
+            showStatus(
+                if (media.kind == MediaKind.HLS) {
+                    "Downloading HLS stream$labelInfo in background…"
+                } else {
+                    "Downloading ${media.formatLabel} in background…"
+                },
+            )
+            PrismDownloadService.startMediaDownload(
+                context = getApplication(),
+                media = media,
+                userAgent = ua,
+                socksPort = socksPort,
+                destinationUri = destinationUri,
+                customTreeUri = customTreeUri,
+                overridePlaylistUrl = overridePlaylistUrl,
+                variantLabel = variantLabel,
+            )
         } else {
             copyToClipboard("DASH stream URL", media.downloadUrl)
         }
+    }
+
+    fun cancelMediaDownload(mediaId: String) {
+        PrismDownloadService.cancelMediaDownload(mediaId)
+        showStatus("Cancelling download…")
+    }
+
+    fun addSpeedDial(title: String, rawUrl: String) {
+        val cleanUrl = UrlResolver.resolveInput(rawUrl.trim(), SearchEngine.DUCKDUCKGO, upgradeHttpToHttps = false)
+        if (!cleanUrl.startsWith("http")) return
+        val finalTitle = title.trim().ifBlank {
+            UrlResolver.extractHost(cleanUrl)?.removePrefix("www.") ?: "Pinned Site"
+        }
+        val paletteAccents = listOf(0xFF38BDF8L, 0xFFA855F7L, 0xFF34D399L, 0xFFFB7185L, 0xFFF59E0BL, 0xFF818CF8L)
+        val item = SpeedDialItem(
+            id = "pin_${System.currentTimeMillis()}",
+            title = finalTitle,
+            url = cleanUrl,
+            subtitle = UrlResolver.extractHost(cleanUrl)?.removePrefix("www.").orEmpty(),
+            accentHex = paletteAccents[_uiState.value.speedDials.size % paletteAccents.size],
+        )
+        val updated = _uiState.value.speedDials + item
+        store.saveSpeedDials(updated)
+        _uiState.update { it.copy(speedDials = updated, statusBanner = "Pinned $finalTitle to Quick Launch") }
+    }
+
+    fun updateSpeedDial(id: String, title: String, rawUrl: String) {
+        val cleanUrl = UrlResolver.resolveInput(rawUrl.trim(), SearchEngine.DUCKDUCKGO, upgradeHttpToHttps = false)
+        val updated = _uiState.value.speedDials.map { item ->
+            if (item.id == id) {
+                item.copy(
+                    title = title.trim().ifBlank { item.title },
+                    url = if (cleanUrl.startsWith("http")) cleanUrl else item.url,
+                    subtitle = UrlResolver.extractHost(cleanUrl)?.removePrefix("www.") ?: item.subtitle,
+                )
+            } else {
+                item
+            }
+        }
+        store.saveSpeedDials(updated)
+        _uiState.update { it.copy(speedDials = updated, statusBanner = "Updated Quick Launch pin") }
+    }
+
+    fun removeSpeedDial(id: String) {
+        val updated = _uiState.value.speedDials.filterNot { it.id == id }
+        store.saveSpeedDials(updated)
+        _uiState.update { it.copy(speedDials = updated, statusBanner = "Removed Quick Launch pin") }
+    }
+
+    fun pinCurrentPageToQuickLaunch() {
+        val active = _uiState.value.activeTab
+        if (active.isHome || !active.url.startsWith("http")) return
+        if (_uiState.value.speedDials.any { it.url == active.url }) {
+            showStatus("Already pinned to Quick Launch")
+            return
+        }
+        addSpeedDial(active.title, active.url)
+    }
+
+    fun findInPage(query: String) {
+        webViewManager.findInPage(_uiState.value.activeTabId, query)
+    }
+
+    fun findNextInPage(forward: Boolean) {
+        webViewManager.findNextInPage(_uiState.value.activeTabId, forward)
+    }
+
+    fun clearFindInPage() {
+        webViewManager.clearFindInPage(_uiState.value.activeTabId)
     }
 
     fun fireWipeAllData() {

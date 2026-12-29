@@ -366,12 +366,25 @@ private fun MediaSnifferContent(
                         }
 
                         state.extractorDownloadProgress?.let { pct ->
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = "Downloading & muxing with FFmpeg: ${(pct * 100).toInt()}%",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.shieldGreen,
-                                )
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = "Downloading & muxing with FFmpeg: ${(pct * 100).toInt()}%",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.shieldGreen,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    GlassPillBadge(
+                                        text = "Cancel Download",
+                                        icon = Icons.Rounded.Close,
+                                        tint = colors.fireCoral,
+                                        onClick = viewModel::cancelExtractorDownload,
+                                    )
+                                }
                                 LinearProgressIndicator(
                                     progress = { pct.coerceIn(0.02f, 1f) },
                                     color = colors.shieldGreen,
@@ -587,6 +600,7 @@ private fun MediaSnifferContent(
                         isDownloading = media.id in state.downloadingMediaIds,
                         progress = state.downloadingMediaProgress[media.id],
                         onDownload = { viewModel.downloadSniffedMedia(media) },
+                        onCancel = { viewModel.cancelMediaDownload(media.id) },
                         onDownloadVariant = { variant -> viewModel.downloadHlsVariant(media, variant) },
                         onSaveAs = { viewModel.requestSaveAsSniffedMedia(media) },
                         onCopy = { viewModel.copyToClipboard("stream URL", media.downloadUrl) },
@@ -616,6 +630,7 @@ private fun SniffedMediaCard(
     isDownloading: Boolean,
     progress: Float?,
     onDownload: () -> Unit,
+    onCancel: () -> Unit,
     onDownloadVariant: (MediaVariant) -> Unit,
     onSaveAs: () -> Unit,
     onCopy: () -> Unit,
@@ -769,6 +784,12 @@ private fun SniffedMediaCard(
                     if (isDownloading) {
                         val pctText = progress?.let { "${(it * 100).toInt()}%" } ?: "Downloading…"
                         GlassPillBadge(text = pctText, tint = colors.shieldGreen)
+                        GlassPillBadge(
+                            text = "Cancel",
+                            icon = Icons.Rounded.Close,
+                            tint = colors.fireCoral,
+                            onClick = onCancel,
+                        )
                     } else {
                         val dlLabel = when {
                             media.kind == MediaKind.HLS && media.variants.isNotEmpty() -> "Save Best (${media.variants.first().label})"

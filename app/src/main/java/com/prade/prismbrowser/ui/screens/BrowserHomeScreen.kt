@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
@@ -112,6 +113,9 @@ fun BrowserHomeScreen(
     onRefreshWeather: () -> Unit,
     onRequestWeatherLocation: () -> Unit,
     onSetWeatherCity: (String) -> Unit,
+    onAddSpeedDial: (String, String) -> Unit,
+    onUpdateSpeedDial: (String, String, String) -> Unit,
+    onRemoveSpeedDial: (String) -> Unit,
     onSelectNewsCategory: (NewsCategory) -> Unit,
     onOpenPrivacyDashboard: () -> Unit,
     onOpenVpn: () -> Unit,
@@ -121,6 +125,11 @@ fun BrowserHomeScreen(
     val colors = LocalPrismColors.current
     var query by remember { mutableStateOf("") }
     var showEnginePicker by remember { mutableStateOf(false) }
+    var managingPins by remember { mutableStateOf(false) }
+    var editingPin by remember { mutableStateOf<SpeedDialItem?>(null) }
+    var showAddPinEditor by remember { mutableStateOf(false) }
+    var pinTitleInput by remember { mutableStateOf("") }
+    var pinUrlInput by remember { mutableStateOf("") }
     val searchEngine = SearchEngine.fromId(settings.searchEngineId)
     val columns = if (isTvMode) 8 else 4
 
@@ -408,20 +417,193 @@ fun BrowserHomeScreen(
             }
         }
 
-        // Quick Launch Icon Grid (4 columns mobile, 8 TV)
+        // Quick Launch Icon Grid (4 columns mobile, 8 TV) with custom add/edit/remove
         item(span = { GridItemSpan(columns) }) {
-            Text(
-                text = "Quick Launch",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.textSecondary,
-                modifier = Modifier.padding(top = 4.dp, start = 4.dp),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, start = 4.dp),
+                ) {
+                    Text(
+                        text = "Quick Launch",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.textSecondary,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassPillBadge(
+                            text = if (managingPins) "Done" else "Edit",
+                            icon = Icons.Rounded.Edit,
+                            tint = if (managingPins) colors.shieldGreen else colors.textSecondary,
+                            onClick = {
+                                managingPins = !managingPins
+                                if (!managingPins) editingPin = null
+                            },
+                        )
+                        GlassPillBadge(
+                            text = "Add Pin",
+                            icon = Icons.Rounded.Add,
+                            tint = colors.accent,
+                            onClick = {
+                                editingPin = null
+                                pinTitleInput = ""
+                                pinUrlInput = ""
+                                showAddPinEditor = !showAddPinEditor
+                            },
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = showAddPinEditor || editingPin != null) {
+                    GlassSurface(
+                        shape = RoundedCornerShape(18.dp),
+                        accentTint = colors.accent,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(12.dp),
+                        ) {
+                            Text(
+                                text = if (editingPin != null) "Edit Quick Launch Pin" else "Add Custom Quick Launch Pin",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textPrimary,
+                            )
+                            GlassSurface(
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(38.dp),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.CenterStart,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 12.dp),
+                                ) {
+                                    if (pinTitleInput.isEmpty()) {
+                                        Text(
+                                            text = "Title (e.g. Reddit, Gmail)",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.textSecondary,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = pinTitleInput,
+                                        onValueChange = { pinTitleInput = it },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+                                        cursorBrush = SolidColor(colors.accent),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                            GlassSurface(
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(38.dp),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.CenterStart,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 12.dp),
+                                ) {
+                                    if (pinUrlInput.isEmpty()) {
+                                        Text(
+                                            text = "URL (e.g. https://reddit.com)",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.textSecondary,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = pinUrlInput,
+                                        onValueChange = { pinUrlInput = it },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+                                        cursorBrush = SolidColor(colors.accent),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                        keyboardActions = KeyboardActions(
+                                            onDone = {
+                                                if (pinUrlInput.isNotBlank()) {
+                                                    val target = editingPin
+                                                    if (target != null) {
+                                                        onUpdateSpeedDial(target.id, pinTitleInput, pinUrlInput)
+                                                    } else {
+                                                        onAddSpeedDial(pinTitleInput, pinUrlInput)
+                                                    }
+                                                    editingPin = null
+                                                    showAddPinEditor = false
+                                                }
+                                            },
+                                        ),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                GlassPillBadge(
+                                    text = if (editingPin != null) "Save" else "Pin Site",
+                                    tint = colors.shieldGreen,
+                                    onClick = {
+                                        if (pinUrlInput.isNotBlank()) {
+                                            val target = editingPin
+                                            if (target != null) {
+                                                onUpdateSpeedDial(target.id, pinTitleInput, pinUrlInput)
+                                            } else {
+                                                onAddSpeedDial(pinTitleInput, pinUrlInput)
+                                            }
+                                            editingPin = null
+                                            showAddPinEditor = false
+                                        }
+                                    },
+                                )
+                                editingPin?.let { target ->
+                                    GlassPillBadge(
+                                        text = "Remove",
+                                        icon = Icons.Rounded.Close,
+                                        tint = colors.fireCoral,
+                                        onClick = {
+                                            onRemoveSpeedDial(target.id)
+                                            editingPin = null
+                                            showAddPinEditor = false
+                                        },
+                                    )
+                                }
+                                GlassPillBadge(
+                                    text = "Cancel",
+                                    tint = colors.textSecondary,
+                                    onClick = {
+                                        editingPin = null
+                                        showAddPinEditor = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         items(speedDials, key = { it.id }) { item ->
             SpeedDialIconTile(
                 item = item,
-                onClick = { onNavigate(item.url) },
+                isEditing = managingPins,
+                onClick = {
+                    if (managingPins) {
+                        editingPin = item
+                        pinTitleInput = item.title
+                        pinUrlInput = item.url
+                        showAddPinEditor = false
+                    } else {
+                        onNavigate(item.url)
+                    }
+                },
+                onRemove = { onRemoveSpeedDial(item.id) },
             )
         }
 
@@ -811,7 +993,9 @@ private fun NewsThumbnailTile(
 @Composable
 private fun SpeedDialIconTile(
     item: SpeedDialItem,
+    isEditing: Boolean = false,
     onClick: () -> Unit,
+    onRemove: () -> Unit = {},
 ) {
     val colors = LocalPrismColors.current
     val accent = Color(item.accentHex)
@@ -834,30 +1018,41 @@ private fun SpeedDialIconTile(
             .fillMaxWidth()
             .padding(vertical = 2.dp),
     ) {
-        GlassSurface(
-            shape = RoundedCornerShape(18.dp),
-            accentTint = accent,
-            onClick = onClick,
-            modifier = Modifier.size(56.dp),
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                accent.copy(alpha = if (colors.isDark) 0.28f else 0.22f),
-                                colors.accentSecondary.copy(alpha = 0.08f),
+        Box(contentAlignment = Alignment.TopEnd) {
+            GlassSurface(
+                shape = RoundedCornerShape(18.dp),
+                accentTint = if (isEditing) colors.accent else accent,
+                onClick = onClick,
+                modifier = Modifier.size(56.dp),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    accent.copy(alpha = if (colors.isDark) 0.28f else 0.22f),
+                                    colors.accentSecondary.copy(alpha = 0.08f),
+                                ),
                             ),
                         ),
-                    ),
-            ) {
-                Icon(
-                    imageVector = iconVector,
-                    contentDescription = item.title,
-                    tint = accent,
-                    modifier = Modifier.size(26.dp),
+                ) {
+                    Icon(
+                        imageVector = iconVector,
+                        contentDescription = item.title,
+                        tint = accent,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
+            if (isEditing) {
+                GlassIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Remove pin",
+                    tint = colors.fireCoral,
+                    size = 20.dp,
+                    onClick = onRemove,
                 )
             }
         }

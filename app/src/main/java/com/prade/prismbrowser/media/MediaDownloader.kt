@@ -14,7 +14,9 @@ import java.net.Proxy
 import java.net.URI
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 
 /**
  * In-app streaming downloader for sniffed video/audio and HLS (.m3u8) streams.
@@ -81,6 +83,7 @@ object MediaDownloader {
                     conn.inputStream.use { input ->
                         FileOutputStream(tmpFile).use { out ->
                             while (true) {
+                                coroutineContext.ensureActive()
                                 val read = input.read(buf)
                                 if (read <= 0) break
                                 out.write(buf, 0, read)
@@ -184,11 +187,13 @@ object MediaDownloader {
                 FileOutputStream(tmpFile).use { out ->
                     val buffer = ByteArray(16 * 1024)
                     segmentUrls.forEachIndexed { idx, segUrl ->
+                        coroutineContext.ensureActive()
                         val conn = openWithRedirects(segUrl, item.pageUrl, userAgent, socksProxyPort)
                         try {
                             if (conn.responseCode in 200..299) {
                                 conn.inputStream.use { input ->
                                     while (true) {
+                                        coroutineContext.ensureActive()
                                         val read = input.read(buffer)
                                         if (read <= 0) break
                                         out.write(buffer, 0, read)

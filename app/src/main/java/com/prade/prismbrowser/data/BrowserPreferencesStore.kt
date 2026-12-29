@@ -343,6 +343,43 @@ class BrowserPreferencesStore(context: Context) {
         prefs.edit().putStringSet(KEY_ALLOWLISTED_HOSTS, hosts).apply()
     }
 
+    fun loadSpeedDials(): List<SpeedDialItem> {
+        val raw = prefs.getString(KEY_SPEED_DIALS, null) ?: return defaultSpeedDials()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.getJSONObject(i)
+                    add(
+                        SpeedDialItem(
+                            id = obj.getString("id"),
+                            title = obj.getString("title"),
+                            url = obj.getString("url"),
+                            subtitle = obj.optString("subtitle", ""),
+                            accentHex = obj.optLong("accentHex", 0xFF38BDF8),
+                        ),
+                    )
+                }
+            }
+        }.getOrElse { defaultSpeedDials() }
+    }
+
+    fun saveSpeedDials(items: List<SpeedDialItem>) {
+        val array = JSONArray()
+        items.forEach { item ->
+            array.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("title", item.title)
+                    put("url", item.url)
+                    put("subtitle", item.subtitle)
+                    put("accentHex", item.accentHex)
+                },
+            )
+        }
+        prefs.edit().putString(KEY_SPEED_DIALS, array.toString()).apply()
+    }
+
     fun defaultSpeedDials(): List<SpeedDialItem> = listOf(
         SpeedDialItem("ddg", "DuckDuckGo", "https://duckduckgo.com", "Private Search", 0xFFDE5833),
         SpeedDialItem("wiki", "Wikipedia", "https://en.wikipedia.org", "Encyclopedia", 0xFF38BDF8),
@@ -412,6 +449,7 @@ class BrowserPreferencesStore(context: Context) {
         private const val KEY_BOOKMARKS = "bookmarks"
         private const val KEY_HISTORY = "history"
         private const val KEY_DOWNLOADS = "downloads_list"
+        private const val KEY_SPEED_DIALS = "speed_dials_list"
         private const val KEY_ALLOWLISTED_HOSTS = "allowlisted_hosts"
     }
 }

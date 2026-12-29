@@ -234,6 +234,7 @@ object VideoExtractorEngine {
         option: ExtractedFormatOption,
         userAgent: String = "",
         customTreeUri: Uri? = null,
+        processId: String? = null,
         onProgress: (Float) -> Unit,
     ): Result<DownloadItem> = withContext(Dispatchers.IO) {
         runCatching {
@@ -257,6 +258,7 @@ object VideoExtractorEngine {
                 val qualityTag = option.label.replace(Regex("[^a-zA-Z0-9]+"), "_").trim('_')
                 val outputBase = if (qualityTag.isNotBlank()) "${safeTitle}_$qualityTag" else safeTitle
 
+                val pid = processId ?: "prism_ytdl_${System.currentTimeMillis()}"
                 val primaryResult = runCatching {
                     val request = buildDownloadRequest(
                         pageUrl = pageUrl,
@@ -267,7 +269,7 @@ object VideoExtractorEngine {
                         cacheDir = cacheDir,
                         outputTemplate = "${tmpDir.absolutePath}/$outputBase.%(ext)s",
                     )
-                    YoutubeDL.getInstance().execute(request) { progress, _, _ ->
+                    YoutubeDL.getInstance().execute(request, pid) { progress, _, _ ->
                         if (progress >= 0f) {
                             onProgress((progress / 100f).coerceIn(0f, 1f))
                         }
@@ -275,6 +277,13 @@ object VideoExtractorEngine {
                 }
 
                 if (primaryResult.isFailure) {
+                    val primaryErr = primaryResult.exceptionOrNull()
+                    if (primaryErr is YoutubeDL.CanceledException ||
+                        primaryErr is kotlinx.coroutines.CancellationException ||
+                        primaryErr?.message?.contains("canceled", ignoreCase = true) == true
+                    ) {
+                        throw kotlinx.coroutines.CancellationException("Download cancelled")
+                    }
                     // Fallback: retry without custom UA / relaxed container before dropping to progressive best
                     val fallbackResult = runCatching {
                         tmpDir.listFiles()?.forEach { it.delete() }
@@ -292,7 +301,7 @@ object VideoExtractorEngine {
                             cacheDir = cacheDir,
                             outputTemplate = "${tmpDir.absolutePath}/$outputBase.%(ext)s",
                         )
-                        YoutubeDL.getInstance().execute(fallbackReq) { progress, _, _ ->
+                        YoutubeDL.getInstance().execute(fallbackReq, pid) { progress, _, _ ->
                             if (progress >= 0f) {
                                 onProgress((progress / 100f).coerceIn(0f, 1f))
                             }
