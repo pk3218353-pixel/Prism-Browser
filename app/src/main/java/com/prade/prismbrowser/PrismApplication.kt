@@ -37,7 +37,9 @@ class PrismApplication : Application() {
                     )
                 }
             }.onFailure { err ->
-                extractorInitError = err.message ?: err.javaClass.simpleName
+                android.util.Log.e("PrismApplication", "Extractor init failed", err)
+                val causeMsg = err.cause?.let { "${it.javaClass.simpleName}: ${it.message}" }
+                extractorInitError = causeMsg ?: err.message ?: err.javaClass.simpleName
             }
         }
     }

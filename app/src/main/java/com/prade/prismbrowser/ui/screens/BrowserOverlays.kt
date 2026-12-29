@@ -332,7 +332,7 @@ private fun MediaSnifferContent(
                                     color = colors.textPrimary,
                                 )
                                 Text(
-                                    text = "Extracts & merges HD video + audio from YouTube, social sites, HLS & DASH",
+                                    text = "Extracts & merges HTML5 video/audio, open-web streams, HLS & DASH",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.textSecondary,
                                 )

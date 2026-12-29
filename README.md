@@ -1,50 +1,74 @@
 # Prism Browser
 
-A modern, native Kotlin & Jetpack Compose web browser targeting **Android Phones** and **Android TV** in a single adaptive APK. Built with a translucent glassmorphic UI, DuckDuckGo/Cromite/Fulguris-inspired privacy protections, a 3-mode embedded VPN & Tor suite, and an in-app media sniffer + `yt-dlp`/`FFmpeg` downloader.
+**A privacy-first, glassmorphic Android web browser & TV launcher featuring an embedded 3-mode VPN (Tor, Local DoH, WireGuard) and built-in `yt-dlp` + `FFmpeg` media downloader.**
 
-> **Current Version:** `1.4.0` (`versionCode = 7`) · **License:** GPL-3.0 · **Min SDK:** Android 8.0 (`26`) · **Target/Compile SDK:** Android 15 (`35`) · **ABIs:** `arm64-v8a`, `armeabi-v7a`, `x86_64`, `universal`
+![Version](https://img.shields.io/badge/version-1.4.0-6366f1?style=for-the-badge)
+![Platform](https://img.shields.io/badge/Android-8.0%2B%20(Mobile%20%26%20TV)-3ddc84?style=for-the-badge&logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7f52ff?style=for-the-badge&logo=kotlin&logoColor=white)
+![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285f4?style=for-the-badge)
+![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=for-the-badge)
+
+Prism Browser targets both **Android Phones** and **Android TV** (`LEANBACK_LAUNCHER` + D-pad virtual cursor) inside a single adaptive Kotlin + Jetpack Compose codebase. It combines frosted aurora glassmorphism with DuckDuckGo/Cromite-inspired anti-tracking, zero-config Tor / DNS-over-HTTPS / self-hosted WireGuard routing, and an integrated multi-resolution stream sniffer & downloader.
 
 ---
 
-## Features
+## Download & Test (v1.4.0 Signed Phone Test APK)
+
+Download the release-signed, R8-minified APK directly from the [`releases/`](releases/) folder:
+
+| Build Variant | Size | Target Device | Download |
+| :--- | :--- | :--- | :--- |
+| **`arm64-v8a`** | `57.5 MB` | Modern Android phones (64-bit ARM) | [**Download `arm64-v8a` Test APK**](https://github.com/pk3218353-pixel/Prism-Browser/raw/main/releases/prism-browser-v1.4.0-arm64-v8a-release.apk) |
+
+> **Release Signing Certificate (`CN=Prism Browser`):**
+> `SHA-256`: `e81e48132db6ab4eec300eb14a49d4b8b77c2986db66756ea029530604c628c3`
+
+---
+
+## Screenshots
+
+| Home Dashboard & Quick Launch | Themes, Wallpapers & Search | Embedded 3-Mode VPN & Tor Hub |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/01_home_dashboard.png" alt="Home Dashboard" width="240" /> | <img src="docs/screenshots/02_themes_glass.png" alt="Themes & Settings" width="240" /> | <img src="docs/screenshots/03_vpn_hub.png" alt="Embedded VPN Hub" width="240" /> |
+| Glassmorphic dashboard with live Weather, Bookmarks, Quick Launch pins (`+ Add Pin` / `Edit`), Live News carousel & floating dock. | **System / Light / Dark Glass**, 6 color themes, custom background wallpaper, glass intensity presets, and 8 search engines. | Switch between **Tor Onion VPN** (SOCKS5), **Local DoH Shield** (AdGuard / Cloudflare / Quad9), or **WireGuard** with browser-only split tunneling. |
+
+| Edge-to-Edge Quick Menu | Full-Page Print to PDF | Visual Tab Grid & Workspaces |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/04_quick_menu.png" alt="Quick Actions Menu over example.org" width="240" /> | <img src="docs/screenshots/05_print_to_pdf.png" alt="Print to PDF of example.org" width="240" /> | <img src="docs/screenshots/06_tab_grid.png" alt="Thumbnail Tab Grid & Workspaces" width="240" /> |
+| Translucent top bar + `⋮` actions: **Find in Page**, **Pin to Home**, **Desktop UA**, **Media Sniffer**, **Fire Wipe**. | Export any open webpage directly to multi-page PDF via Android `PrintManager`. | Thumbnail cards across **Personal**, **Work**, and **Media** workspaces. |
+
+---
+
+## Key Features
 
 ### 1. Adaptive Mobile & Android TV Glassmorphic UI
-- **Single Adaptive APK**: Supports both handheld devices and Android TV (`LEANBACK_LAUNCHER` + `tv_banner.xml`, optional `touchscreen` and `leanback` hardware features).
-- **Translucent Glass Design**: Multi-layer `AuroraBackdrop` gradients (pauses animation during fullscreen web browsing for GPU efficiency) + custom gallery wallpaper support and specular `GlassSurface` panels.
-- **Themes, Palettes & Intensity**: **System**, **Light Glass**, and **Dark Glass** modes paired with 6 color palettes (**Aurora Ocean**, **Sunset Ember**, **Emerald Tide**, **Royal Violet**, **Crimson Dusk**, **Obsidian Mono**) and **Subtle**, **Balanced**, and **Frosted** glass intensity levels.
-- **Edge-to-Edge Fullscreen & Visual Tabs**: Auto-hiding top address bar while scrolling, zero bottom bar on webpages, double-back-to-exit protection, and a **Thumbnail Tab Grid** switcher across workspaces.
-- **TV D-Pad & Virtual Glass Pointer**: Top command rail for 10-foot screens with D-pad focus highlights and a toggleable **Pointer / Scroll** virtual cursor for desktop/non-TV websites.
+- **Single Adaptive APK**: Supports handheld touchscreens and Android TV (`LEANBACK_LAUNCHER` + `tv_banner.xml`), including a D-pad command rail and toggleable **Pointer / Scroll** virtual mouse cursor.
+- **Translucent Glass & Wallpapers**: Multi-layer `AuroraBackdrop` gradients (automatically pauses animation during fullscreen browsing) + custom gallery wallpaper picker and specular `GlassSurface` panels.
+- **Themes & Intensity**: **System**, **Light Glass**, and **Dark Glass** modes paired with 6 palettes (**Aurora Ocean**, **Sunset Ember**, **Emerald Tide**, **Royal Violet**, **Crimson Dusk**, **Obsidian Mono**) and **Subtle / Balanced / Frosted** glass intensity.
+- **Clean Fullscreen Browsing**: Auto-hiding top address pill while scrolling, zero bottom bar over webpages, double-back-to-exit guard, and a **Thumbnail Tab Grid** across workspaces.
 
-### 2. Privacy, Ad Blocking & Fingerprinting Shield
-- **Tracker & Ad Blocker**:
-  - Domain-level third-party tracker matching (`TrackerBlocklist`) across **Advertising**, **Analytics & Telemetry**, **Social Tracking**, and **Session Replay / Fingerprinting**.
-  - Path/query filter matching and custom **AdBlock Plus (ABP)** filter rules (`FilterListEngine`), with per-tab tracker counts and a per-site Shields Pause toggle.
-- **Anti-Fingerprinting (`AntiFingerprintShield`)**: Mitigates Canvas 2D readbacks, masks WebGL unmasked vendor/renderer strings, and normalizes `navigator.hardwareConcurrency` and `deviceMemory`.
-- **Per-Site Controls & Userscripts**: Toggle JavaScript, cookies, and anti-fingerprinting per host (`SiteRule`), and run custom `UserscriptItem` scripts on matching URLs.
-- **Transport & Hygiene**: Automatic HTTPS upgrade with redirect-loop protection, tracking query-parameter stripping (`utm_*`, `fbclid`, `gclid`, `si`, etc.), `Sec-GPC: 1` and `DNT: 1` headers, third-party cookie blocking, Private/Incognito tabs, Tab Workspaces (**Personal**, **Work**, **Media**), and one-tap **Fire Wipe** (`WebDataWiper`).
+### 2. Privacy, Ad Blocking & Anti-Fingerprinting
+- **Tracker & Ad Shield**: Domain-level third-party tracker blocking (`TrackerBlocklist`), AdBlock Plus (ABP) filter-rule matching (`FilterListEngine`), per-tab blocked counts, and one-tap site pause.
+- **Anti-Fingerprinting (`AntiFingerprintShield`)**: Mitigates Canvas 2D readback, masks WebGL renderer/vendor strings, and normalizes `navigator.hardwareConcurrency` and `deviceMemory`.
+- **Per-Site Rules & Userscripts**: Toggle JavaScript, cookies, and anti-fingerprinting per host (`SiteRule`), and run custom `UserscriptItem` scripts.
+- **Hygiene & Safety**: Automatic HTTPS upgrades with loop guard, URL tracking parameter stripping (`utm_*`, `fbclid`, `gclid`, `si`), `Sec-GPC: 1` & `DNT: 1` headers, Private/Incognito tabs, and one-tap **Fire Wipe** (`WebDataWiper`).
 
 ### 3. Embedded 3-Mode VPN & Privacy Routing
-1. **Tor Onion VPN (`TorProxyManager`)**: Embeds Guardian Project's `tor-android` (`libtor.so` via `TorService`) and routes WebView traffic + DNS over SOCKS5 via AndroidX `ProxyController`—genuinely changing your exit IP and country without needing an external server.
-2. **Local DoH Shield (`PrismLocalDnsVpnService`)**: Zero-server Android `VpnService` that intercepts DNS traffic locally (`10.111.222.2/32`), blocks tracker domains before resolution, and forwards clean queries via IP-literal **DNS-over-HTTPS** (**Cloudflare** `1.1.1.1`, **AdGuard DNS** `94.140.14.14`, **Quad9** `9.9.9.9`) with protected UDP fallback.
-3. **Own WireGuard VPN (`WireGuardTunnelManager`)**: Embeds `wireguard-android` (`GoBackend`) to connect standard WireGuard `.conf` profiles with optional **browser-only split tunneling**. Includes [`server/setup-wireguard.sh`](server/setup-wireguard.sh) to provision your own Ubuntu/Debian VPS or Raspberry Pi WireGuard exit node.
-- **Live IP Check (`IpCheckRepository`)**: Verifies visible public IP, city, country, and ISP via GeoJS (with `ipify` fallback), automatically routing checks through Tor's SOCKS5 proxy when Tor mode is active.
+1. **Tor Onion VPN (`TorProxyManager`)**: Embeds Guardian Project's `tor-android` (`libtor.so` via `TorService`) and routes WebView traffic + DNS over SOCKS5 via AndroidX `ProxyController`—changing your public IP without any external VPS.
+2. **Local DoH Shield (`PrismLocalDnsVpnService`)**: Zero-server Android `VpnService` that inspects DNS queries locally (`10.111.222.2/32`), blocks tracker domains pre-resolution, and forwards clean lookups via IP-literal **DNS-over-HTTPS** (**Cloudflare**, **AdGuard DNS**, **Quad9**).
+3. **Own WireGuard VPN (`WireGuardTunnelManager`)**: Embeds `wireguard-android` (`GoBackend`) for WireGuard `.conf` profiles with optional **browser-only split tunneling**. Includes [`server/setup-wireguard.sh`](server/setup-wireguard.sh) to provision your own Ubuntu/Debian VPS or Raspberry Pi exit node.
+- **Live IP Check (`IpCheckRepository`)**: Verifies public IP, city, country, and ISP via GeoJS (`ipify` fallback), routing checks through Tor's SOCKS5 proxy when Tor mode is active.
 
-### 4. Media Sniffer & `yt-dlp` / `FFmpeg` Downloader
-- **Stream Sniffer (`MediaSniffer`)**: Detects progressive videos/audio, HLS (`.m3u8`), and DASH (`.mpd`) streams during page loads, tagging muxed vs. video-only/audio-only tracks.
-- **Extractor Engine (`VideoExtractorEngine`)**: Wraps `youtubedl-android` (`yt-dlp` + `FFmpeg`) for reliable format extraction and stream muxing, with background auto-updates on launch (`PrismApplication`).
-- **Downloads & Storage (`PrismDownloadService` + `MediaDownloader`)**: Runs downloads inside an Android Foreground Service with live notification progress and **Cancel** (`YoutubeDL.destroyProcessById`), saving into `Downloads/PrismBrowser` or a user-selected SAF folder with a persistent **Downloads** manager supporting tap-to-open and share.
+### 4. Media Sniffer & `yt-dlp` / `FFmpeg` Foreground Downloader
+- **Live Stream Sniffer (`MediaSniffer`)**: Intercepts progressive MP4/audio, HLS (`.m3u8`), and DASH (`.mpd`) streams during page playback.
+- **Multi-Format Extractor (`VideoExtractorEngine`)**: Powered by `youtubedl-android` (`yt-dlp` + `FFmpeg`) to extract adaptive/direct streams from supported open-web media pages with estimated sizes and automatic audio/video muxing.
+- **Foreground Download Service (`PrismDownloadService`)**: Continues large downloads smoothly in the background with a live notification progress bar, **Cancel** button (`YoutubeDL.destroyProcessById`), persistent **Downloads** history, and direct Open / Share actions.
 
-### 5. Search, Live Answers, Home Feed & Utilities
-- **8 Search Engines + OpenSearch Autocomplete**: `DuckDuckGo`, `Google`, `Bing`, `Brave`, `Startpage`, `Ecosia`, `Yahoo`, and `Wikipedia`.
-- **Instant Omnibox Answers (`OmniboxSuggestionsProvider`)**:
-  - Word definitions via `dictionaryapi.dev` (e.g., `define ephemeral` or `meaning serendipity`).
-  - Currency conversion via Frankfurter (e.g., `100 USD to EUR`).
-  - Instant matching across bookmarks, browsing history, and speed dials.
-- **Home Dashboard**:
-  - **Live Weather (`WeatherRepository`)**: Uses optional device coarse location (`ACCESS_COARSE_LOCATION`) or manual city override alongside `wttr.in` and Open-Meteo for local forecasts.
-  - **Live News (`NewsRepository`)**: Visual BBC RSS thumbnail cards across **Top Stories**, **Technology**, and **Science**.
-  - **Custom Quick Launch & Thumbnails**: Customizable 4-column (`Mobile`) / 8-column (`TV`) icon speed dial (add/edit/remove pins) and captured page previews (`ThumbnailStore`) for bookmarks, history, and tabs.
-- **Page Tools**: **Find in Page** (match counter + next/prev), Desktop/Mobile User-Agent toggle, Fullscreen Web Video, and **Print to PDF** (`PrintManager`).
+### 5. Search, Dashboard & Page Tools
+- **8 Search Engines + Autocomplete**: `DuckDuckGo`, `Google`, `Bing`, `Brave`, `Startpage`, `Ecosia`, `Yahoo`, and `Wikipedia`.
+- **Instant Omnibox Answers**: Live word definitions (`define ephemeral`) and currency conversions (`100 USD to EUR`), alongside instant history/bookmark/speed-dial matches.
+- **Home Dashboard**: Local Weather (GPS coarse location or manual city), BBC RSS **Live News** thumbnail carousel (**Top Stories**, **Technology**, **Science**), and customizable **Quick Launch** pins (add, edit, reorder, or pin any active site).
+- **Page Utilities**: **Find in Page** with live match counter (`current/total`), **Desktop Site** toggle, Fullscreen video playback, and **Print to PDF**.
 
 ---
 
@@ -54,40 +78,29 @@ A modern, native Kotlin & Jetpack Compose web browser targeting **Android Phones
 prism-browser/
 ├── app/src/main/java/com/prade/prismbrowser/
 │   ├── PrismApplication.kt        # Initializes yt-dlp & FFmpeg and schedules background updates
-│   ├── MainActivity.kt            # Single-activity Compose entry, permissions, SAF pickers, VPN consent
+│   ├── MainActivity.kt            # Single-activity Compose host, permissions, SAF pickers, VPN consent
 │   ├── model/                     # BrowserModels (tabs, workspaces, site rules, VPN states, feeds)
 │   ├── data/                      # Preferences, Thumbnails, Weather, News RSS, GeoJS IP check
-│   ├── media/                     # MediaSniffer, VideoExtractorEngine (yt-dlp/FFmpeg), MediaDownloader
+│   ├── media/                     # PrismDownloadService, MediaSniffer, VideoExtractorEngine, MediaDownloader
 │   ├── privacy/                   # TrackerBlocklist, FilterListEngine, AntiFingerprintShield, Omnibox, SearchEngine
 │   ├── vpn/                       # TorProxyManager, PrismLocalDnsVpnService, DnsPacketCodec, WireGuardTunnelManager
-│   ├── webview/                   # PrismWebViewManager (custom WebViewClient, interception, Print-to-PDF)
-│   ├── viewmodel/                 # BrowserViewModel & BrowserEvent state orchestration
+│   ├── webview/                   # PrismWebViewManager (WebViewClient interception, Find in Page, Print-to-PDF)
+│   ├── viewmodel/                 # BrowserViewModel & BrowserEvent unidirectional state flow
 │   └── ui/                        # Aurora theme, glass components, Home, Stage, Overlays
 ├── app/src/test/                  # Unit tests (10 suites, 31 tests)
+├── docs/screenshots/              # Live device screenshots embedded in README
+├── releases/                      # Signed arm64-v8a release APK for direct phone testing
 ├── gradle/libs.versions.toml      # Centralized dependency versions
 └── server/setup-wireguard.sh      # One-shot WireGuard exit-server setup script for Debian/Ubuntu
 ```
 
 ---
 
-## Tech Stack
-
-| Layer | Libraries |
-| :--- | :--- |
-| Language & Build | Kotlin `2.0.21`, Android Gradle Plugin `8.7.2`, Gradle Wrapper `9.5.0` |
-| UI | Jetpack Compose BOM `2024.10.01`, Material 3, Activity Compose `1.9.3` |
-| Browser Engine | AndroidX WebKit `1.12.1` (`ProxyController`, `ServiceWorkerController`, algorithmic dark mode) |
-| Privacy / VPN | `org.torproject:tor-android` `0.4.8.16`, `com.wireguard.android:tunnel` `1.0.20260102`, Android `VpnService` |
-| Media Extraction | `io.github.junkfood02.youtubedl-android` `0.18.1` (`library`, `ffmpeg`) |
-| Testing | JUnit `4.13.2` |
-
----
-
 ## Build & Test
 
 ### Prerequisites
-- Android Studio / Android SDK (`compileSdk 35`, Java 17+)
-- Set `sdk.dir` in `local.properties` (excluded from Git via `.gitignore`)
+- Android Studio / Android SDK (`compileSdk 35`, `minSdk 26`, Java `17+`)
+- Set `sdk.dir` in `local.properties` (excluded from Git)
 
 ### Commands (Windows PowerShell)
 
@@ -98,29 +111,30 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 # Run all unit tests (10 suites, 31 tests)
 .\gradlew.bat testDebugUnitTest
 
-# Build debug APK (mobile + Android TV universal APK)
+# Build debug APK
 .\gradlew.bat assembleDebug
-```
 
-Built debug APKs are output under `app\build\outputs\apk\debug\`.
+# Build signed minified split APKs (requires private keystore.properties)
+.\gradlew.bat assembleRelease
+```
 
 ---
 
 ## Self-Hosted WireGuard Server (Optional)
 
-To run your own exit node for the **Own WireGuard VPN** mode on an Ubuntu/Debian VPS or Raspberry Pi:
+Run your own exit node on an Ubuntu/Debian VPS or Raspberry Pi:
 
 ```bash
 sudo bash server/setup-wireguard.sh
 ```
 
-The script configures `wg0`, enables IPv4 forwarding/NAT masquerade, and prints a ready-to-import `[Interface]` / `[Peer]` client profile to paste into **Prism Browser → VPN → Add Profile**.
+The script configures `wg0`, enables IPv4 forwarding and NAT masquerading, and prints a ready-to-import `[Interface]` / `[Peer]` client profile to paste into **Prism Browser → VPN → Add .conf**.
 
 ---
 
-## Acknowledgments & Third-Party Notices
+## Acknowledgments & License
 
-- Built with concepts inspired by **DuckDuckGo Android**, **Cromite**, **Fulguris**, and **Tor Browser**.
+- Privacy and UX design inspired by **DuckDuckGo Android**, **Cromite**, **Fulguris**, and **Tor Browser**.
 - Embeds [`tor-android`](https://github.com/guardianproject/tor-android), [`wireguard-android`](https://git.zx2c4.com/wireguard-android/), and [`youtubedl-android`](https://github.com/yausername/youtubedl-android) (with `FFmpeg`).
-- Free public endpoints used by optional dashboard/omnibox features: [GeoJS](https://www.geojs.io/), [wttr.in](https://wttr.in/), [Open-Meteo](https://open-meteo.com/), [BBC RSS](https://www.bbc.co.uk/news), [Free Dictionary API](https://dictionaryapi.dev/), and [Frankfurter](https://www.frankfurter.app/).
-- **License**: Licensed under the [GNU General Public License v3.0](LICENSE) (aligns cleanly with bundled `FFmpeg` / `youtubedl-android` / `tor-android` components).
+- Optional dashboard/omnibox lookups use public APIs: [GeoJS](https://www.geojs.io/), [wttr.in](https://wttr.in/), [Open-Meteo](https://open-meteo.com/), [BBC RSS](https://www.bbc.co.uk/news), [Free Dictionary API](https://dictionaryapi.dev/), and [Frankfurter](https://www.frankfurter.app/).
+- Licensed under the [**GNU General Public License v3.0**](LICENSE).

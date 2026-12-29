@@ -6,11 +6,16 @@
 # Keep model classes cleanly intact
 -keep class com.prade.prismbrowser.model.** { *; }
 
-# Keep youtubedl-android and Jackson JSON mapping classes
--keep class com.yausername.youtubedl_android.** { *; }
--keep class com.yausername.ffmpeg.** { *; }
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+
+# Keep youtubedl-android, commons-compress, and Jackson JSON mapping classes
+-keep class com.yausername.** { *; }
 -keep class com.fasterxml.jackson.** { *; }
 -dontwarn com.fasterxml.jackson.**
+-keep class org.apache.commons.** { *; }
+-dontwarn org.apache.commons.**
+-dontwarn java.nio.file.**
+-dontwarn java.beans.**
 
 # Keep WireGuard GoBackend & Tor JNI classes
 -keep class com.wireguard.** { *; }

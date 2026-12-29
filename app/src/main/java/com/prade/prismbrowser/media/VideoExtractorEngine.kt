@@ -48,7 +48,9 @@ object VideoExtractorEngine {
             FFmpeg.getInstance().init(context.applicationContext)
             null
         }.getOrElse { err ->
-            err.message ?: err.javaClass.simpleName
+            android.util.Log.e("VideoExtractorEngine", "Extractor init failed", err)
+            val causeMsg = err.cause?.let { "${it.javaClass.simpleName}: ${it.message}" }
+            causeMsg ?: err.message ?: err.javaClass.simpleName
         }
     }
 
