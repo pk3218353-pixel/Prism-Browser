@@ -8,6 +8,7 @@ enum class SearchEngine(
     val displayName: String,
     val shortLabel: String,
     val badgeColorHex: Long,
+    val domain: String,
     private val queryTemplate: String,
     private val suggestTemplate: String,
 ) {
@@ -16,6 +17,7 @@ enum class SearchEngine(
         displayName = "DuckDuckGo",
         shortLabel = "DDG",
         badgeColorHex = 0xFFDE5833,
+        domain = "duckduckgo.com",
         queryTemplate = "https://duckduckgo.com/?q=%s",
         suggestTemplate = "https://duckduckgo.com/ac/?q=%s&type=list",
     ),
@@ -24,6 +26,7 @@ enum class SearchEngine(
         displayName = "Google",
         shortLabel = "G",
         badgeColorHex = 0xFF4285F4,
+        domain = "google.com",
         queryTemplate = "https://www.google.com/search?q=%s",
         suggestTemplate = "https://suggestqueries.google.com/complete/search?client=firefox&q=%s",
     ),
@@ -32,6 +35,7 @@ enum class SearchEngine(
         displayName = "Bing",
         shortLabel = "B",
         badgeColorHex = 0xFF008373,
+        domain = "bing.com",
         queryTemplate = "https://www.bing.com/search?q=%s",
         suggestTemplate = "https://api.bing.com/osjson.aspx?query=%s",
     ),
@@ -40,6 +44,7 @@ enum class SearchEngine(
         displayName = "Brave",
         shortLabel = "Br",
         badgeColorHex = 0xFFFB542B,
+        domain = "search.brave.com",
         queryTemplate = "https://search.brave.com/search?q=%s",
         suggestTemplate = "https://search.brave.com/api/suggest?q=%s",
     ),
@@ -48,6 +53,7 @@ enum class SearchEngine(
         displayName = "Startpage",
         shortLabel = "SP",
         badgeColorHex = 0xFF6573FF,
+        domain = "startpage.com",
         queryTemplate = "https://www.startpage.com/sp/search?query=%s",
         suggestTemplate = "https://duckduckgo.com/ac/?q=%s&type=list",
     ),
@@ -56,6 +62,7 @@ enum class SearchEngine(
         displayName = "Ecosia",
         shortLabel = "Ec",
         badgeColorHex = 0xFF369B4D,
+        domain = "ecosia.org",
         queryTemplate = "https://www.ecosia.org/search?q=%s",
         suggestTemplate = "https://ac.ecosia.org/autocomplete?q=%s&type=list",
     ),
@@ -64,6 +71,7 @@ enum class SearchEngine(
         displayName = "Yahoo",
         shortLabel = "Y!",
         badgeColorHex = 0xFF6001D2,
+        domain = "yahoo.com",
         queryTemplate = "https://search.yahoo.com/search?p=%s",
         suggestTemplate = "https://suggestqueries.google.com/complete/search?client=firefox&q=%s",
     ),
@@ -72,10 +80,14 @@ enum class SearchEngine(
         displayName = "Wikipedia",
         shortLabel = "W",
         badgeColorHex = 0xFF64748B,
+        domain = "wikipedia.org",
         queryTemplate = "https://en.wikipedia.org/wiki/Special:Search?search=%s",
         suggestTemplate = "https://en.wikipedia.org/w/api.php?action=opensearch&search=%s&limit=6&format=json",
     ),
     ;
+
+    val faviconUrl: String
+        get() = "https://www.google.com/s2/favicons?domain=$domain&sz=128"
 
     fun buildSearchUrl(query: String): String {
         val encoded = URLEncoder.encode(query.trim(), StandardCharsets.UTF_8.toString())

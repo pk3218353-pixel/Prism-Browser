@@ -71,7 +71,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.prade.prismbrowser.model.BookmarkItem
 import com.prade.prismbrowser.model.BrowserSettings
 import com.prade.prismbrowser.model.HistoryItem
@@ -233,7 +235,7 @@ fun BrowserHomeScreen(
                         Box(modifier = Modifier.weight(1f)) {
                             if (query.isEmpty()) {
                                 Text(
-                                    text = "Search (${searchEngine.shortLabel}) or enter URL…",
+                                    text = "Search or enter URL…",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.textSecondary,
                                     maxLines = 1,
@@ -275,12 +277,28 @@ fun BrowserHomeScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                         }
-                        GlassPillBadge(
-                            text = searchEngine.shortLabel,
-                            icon = Icons.Rounded.KeyboardArrowDown,
-                            tint = Color(searchEngine.badgeColorHex),
+                        GlassSurface(
+                            shape = RoundedCornerShape(999.dp),
+                            accentTint = Color(searchEngine.badgeColorHex),
                             onClick = { showEnginePicker = !showEnginePicker },
-                        )
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            ) {
+                                SearchEngineLogo(
+                                    engine = searchEngine,
+                                    size = 22.dp,
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = "Search engine: ${searchEngine.displayName}",
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -296,10 +314,10 @@ fun BrowserHomeScreen(
                     )
                 }
 
-                // Expandable search engine selector keeps the hero clean unless changing engine
+                // Expandable search engine logo picker keeps the hero clean unless changing engine
                 AnimatedVisibility(visible = showEnginePicker) {
                     LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier
                             .fillMaxWidth(if (isTvMode) 0.74f else 1f)
                             .padding(top = 10.dp),
@@ -307,14 +325,34 @@ fun BrowserHomeScreen(
                         items(SearchEngine.entries, key = { it.id }) { engine ->
                             val active = engine.id == searchEngine.id
                             val badgeColor = Color(engine.badgeColorHex)
-                            GlassPillBadge(
-                                text = engine.shortLabel,
-                                tint = if (active) badgeColor else colors.textSecondary,
+                            GlassSurface(
+                                shape = CircleShape,
+                                elevated = active,
+                                accentTint = if (active) badgeColor else colors.glassBorderStart,
                                 onClick = {
                                     onSelectSearchEngine(engine)
                                     showEnginePicker = false
                                 },
-                            )
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .then(
+                                        if (active) {
+                                            Modifier.border(1.5.dp, badgeColor, CircleShape)
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    SearchEngineLogo(
+                                        engine = engine,
+                                        size = 26.dp,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1066,5 +1104,41 @@ private fun SpeedDialIconTile(
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+@Composable
+private fun SearchEngineLogo(
+    engine: SearchEngine,
+    size: Dp,
+) {
+    val bitmap = rememberRemoteImageBitmap(engine.faviconUrl)
+    val badgeColor = Color(engine.badgeColorHex)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(if (bitmap != null) Color.White.copy(alpha = 0.94f) else badgeColor),
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = engine.displayName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(2.dp)
+                    .clip(CircleShape),
+            )
+        } else {
+            Text(
+                text = engine.shortLabel.take(2),
+                fontSize = (size.value * 0.42f).sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+            )
+        }
     }
 }
