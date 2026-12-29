@@ -12,13 +12,14 @@ Prism Browser targets both **Android Phones** and **Android TV** (`LEANBACK_LAUN
 
 ---
 
-## Download & Test (v1.4.0 Signed Phone Test APK)
+## Download & Test (v1.4.0 Signed Release APKs)
 
-Download the release-signed, R8-minified APK directly from the [`releases/`](releases/) folder:
+Download the release-signed, R8-minified APK matching your device from the [`releases/`](releases/) folder:
 
 | Build Variant | Size | Target Device | Download |
 | :--- | :--- | :--- | :--- |
-| **`arm64-v8a`** | `57.5 MB` | Modern Android phones (64-bit ARM) | [**Download `arm64-v8a` Test APK**](https://github.com/pk3218353-pixel/Prism-Browser/raw/main/releases/prism-browser-v1.4.0-arm64-v8a-release.apk) |
+| **`arm64-v8a`** | `57.5 MB` | Android Phones & Tablets (64-bit ARM) | [**Download Mobile APK (`arm64-v8a`)**](https://github.com/pk3218353-pixel/Prism-Browser/raw/main/releases/prism-browser-v1.4.0-arm64-v8a-release.apk) |
+| **`armeabi-v7a`** | `51.2 MB` | Android TV & 32-bit Android Devices | [**Download TV APK (`armeabi-v7a`)**](https://github.com/pk3218353-pixel/Prism-Browser/raw/main/releases/prism-browser-v1.4.0-armeabi-v7a-release.apk) |
 
 > **Release Signing Certificate (`CN=Prism Browser`):**
 > `SHA-256`: `e81e48132db6ab4eec300eb14a49d4b8b77c2986db66756ea029530604c628c3`
@@ -36,6 +37,13 @@ Download the release-signed, R8-minified APK directly from the [`releases/`](rel
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/04_quick_menu.png" alt="Quick Actions Menu over example.org" width="240" /> | <img src="docs/screenshots/05_print_to_pdf.png" alt="Print to PDF of example.org" width="240" /> | <img src="docs/screenshots/06_tab_grid.png" alt="Thumbnail Tab Grid & Workspaces" width="240" /> |
 | Translucent top bar + `⋮` actions: **Find in Page**, **Pin to Home**, **Desktop UA**, **Media Sniffer**, **Fire Wipe**. | Export any open webpage directly to multi-page PDF via Android `PrintManager`. | Thumbnail cards across **Personal**, **Work**, and **Media** workspaces. |
+
+### Android TV (`1080p` Leanback & Virtual Pointer)
+
+| TV Home Dashboard & Search Logos | Embedded VPN Hub (TV) | Web Browsing & Virtual Glass Pointer |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/tv_01_home.png" alt="Android TV Home Dashboard" width="280" /> | <img src="docs/screenshots/tv_02_vpn_hub.png" alt="Android TV Embedded VPN Hub" width="280" /> | <img src="docs/screenshots/tv_03_web_stage.png" alt="Android TV WebView and Pointer" width="280" /> |
+| 10-foot glassmorphic layout with top D-pad rail, Bookmarks, Quick Launch, and search engine logo selector. | Full 3-mode VPN control (Tor Onion, Local DoH Shield, WireGuard `.conf` / KeyPair) tailored for TV remotes. | Edge-to-edge TV browsing on `example.org` with toggleable **Pointer / Scroll** virtual mouse cursor & Print PDF. |
 
 ---
 
@@ -89,7 +97,7 @@ prism-browser/
 │   └── ui/                        # Aurora theme, glass components, Home, Stage, Overlays
 ├── app/src/test/                  # Unit tests (10 suites, 31 tests)
 ├── docs/screenshots/              # Live device screenshots embedded in README
-├── releases/                      # Signed arm64-v8a release APK for direct phone testing
+├── releases/                      # Signed arm64-v8a (Mobile) & armeabi-v7a (TV) APKs for direct testing
 ├── gradle/libs.versions.toml      # Centralized dependency versions
 └── server/setup-wireguard.sh      # One-shot WireGuard exit-server setup script for Debian/Ubuntu
 ```
