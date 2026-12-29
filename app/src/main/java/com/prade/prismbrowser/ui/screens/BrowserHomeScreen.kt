@@ -233,7 +233,7 @@ fun BrowserHomeScreen(
                         Box(modifier = Modifier.weight(1f)) {
                             if (query.isEmpty()) {
                                 Text(
-                                    text = "Search ${searchEngine.displayName} or enter URL…",
+                                    text = "Search (${searchEngine.shortLabel}) or enter URL…",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.textSecondary,
                                     maxLines = 1,
@@ -276,9 +276,9 @@ fun BrowserHomeScreen(
                             Spacer(modifier = Modifier.width(4.dp))
                         }
                         GlassPillBadge(
-                            text = searchEngine.displayName,
+                            text = searchEngine.shortLabel,
                             icon = Icons.Rounded.KeyboardArrowDown,
-                            tint = colors.accentSecondary,
+                            tint = Color(searchEngine.badgeColorHex),
                             onClick = { showEnginePicker = !showEnginePicker },
                         )
                     }
@@ -306,9 +306,10 @@ fun BrowserHomeScreen(
                     ) {
                         items(SearchEngine.entries, key = { it.id }) { engine ->
                             val active = engine.id == searchEngine.id
+                            val badgeColor = Color(engine.badgeColorHex)
                             GlassPillBadge(
-                                text = engine.displayName,
-                                tint = if (active) colors.accent else colors.textSecondary,
+                                text = engine.shortLabel,
+                                tint = if (active) badgeColor else colors.textSecondary,
                                 onClick = {
                                     onSelectSearchEngine(engine)
                                     showEnginePicker = false
